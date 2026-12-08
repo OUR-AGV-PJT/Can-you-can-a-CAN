@@ -913,7 +913,7 @@ sequenceDiagram
 agv_boost_pjt/
 ├── docs/                  # 기획서, 요구사항, 설계 문서
 ├── can/
-│   └── agv_boost.dbc      # CAN 메시지 정의 (단일 기준)
+│   └── control.dbc        # CAN 메시지 정의 (단일 기준)
 ├── firmware/              # STM32 (C)
 │   ├── App/               # DriveCtrl, SafetyMgr, Monitor, LogMgr
 │   ├── Rte/

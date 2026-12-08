@@ -59,7 +59,7 @@
 ```
 DBC에서 C 패킹·언패킹 코드 생성 스크립트 추가
 
-- tools/dbc2c.py: agv_boost.dbc를 읽어 can_msgs.h/.c 생성
+- tools/dbc2c.py: can/control.dbc를 읽어 control.h/.c 생성
 - 이유: STM32와 Jetson의 신호 정의를 한 곳(DBC)에서만 관리하기 위해
 
 Refs #36
