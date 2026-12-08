@@ -4,6 +4,8 @@
 .DS_Store
 Thumbs.db
 desktop.ini
+ehthumbs.db
+$RECYCLE.BIN/
 *.swp
 *~
 .vscode/*
@@ -61,8 +63,34 @@ __pycache__/
 venv/
 .pytest_cache/
 
+.mypy_cache/
+.ruff_cache/
+
 # Jetson C 데몬 (jetson/gateway_c)
 *.out
+
+# Jetson 커널 모듈 빌드 산출물 (jetson/driver, /dev/agv)
+*.ko
+*.mod
+*.mod.c
+.*.cmd
+.tmp_versions/
+Module.symvers
+modules.order
+
+# Jetson 인식 모델 가중치 (용량이 커서 저장소 대신 별도 공유)
+*.onnx
+*.engine
+*.trt
+*.pth
+*.pt
+
+# ============================================================
+# SIL·단위 테스트 생성물 (firmware/Target/host, firmware/Test)
+# ============================================================
+firmware/Test/mocks/
+ecu_sim
+ecu_sim.exe
 
 # ============================================================
 # 계측·로그 데이터 (candump, 로직 분석기, 주행 로그 덤프)
@@ -70,9 +98,26 @@ venv/
 *.log
 logs/
 *.sr
+# 시험 결과로 남길 로그는 docs/results/ 아래에 두면 추적 (#69, #81)
+!docs/results/**/*.log
+
+# 시연 영상 (용량이 커서 저장소 대신 링크로 공유, #81)
+*.mp4
+*.mov
+*.avi
+*.mkv
 
 # ============================================================
 # 로컬 설정·비밀 정보
 # ============================================================
 .env
+.env.*
 *.local
+secrets/
+*.pem
+*.key
+*.p12
+id_rsa*
+id_ed25519*
+credentials.json
+.claude/settings.local.json
