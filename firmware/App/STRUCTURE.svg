@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="442" viewBox="0 0 760 442" font-family="'Noto Sans KR','Malgun Gothic',sans-serif">
+<rect width="760" height="442" rx="12" fill="#262624"/>
+<text x="24" y="38" font-size="20" font-weight="500" fill="#ECEBE6">firmware/App — 기능 로직 (SWC)</text>
+<text x="24" y="62" font-size="13" fill="#B4B2A9">차량 기능을 판단합니다. '무엇을 할지'만 결정하고 하드웨어는 모릅니다.</text>
+<line x1="24" y1="76" x2="736" y2="76" stroke="#444441" stroke-width="0.5"/>
+<rect x="24" y="98" width="150" height="42" rx="6" fill="#3C3489" stroke="#AFA9EC" stroke-width="2"/>
+<text x="99" y="124" font-size="14" font-weight="500" text-anchor="middle" fill="#CECBF6">App</text>
+<text x="182" y="124" font-size="14" fill="#CECBF6">◀</text>
+<text x="99" y="148" font-size="10" text-anchor="middle" fill="#5F5E5A">▼</text>
+<rect x="24" y="150" width="150" height="42" rx="6" fill="#30302E" stroke="#444441" stroke-width="0.5"/>
+<text x="99" y="176" font-size="13" text-anchor="middle" fill="#888780">Rte</text>
+<text x="99" y="200" font-size="10" text-anchor="middle" fill="#5F5E5A">▼</text>
+<rect x="24" y="202" width="150" height="42" rx="6" fill="#30302E" stroke="#444441" stroke-width="0.5"/>
+<text x="99" y="228" font-size="13" text-anchor="middle" fill="#888780">Bsw</text>
+<text x="99" y="252" font-size="10" text-anchor="middle" fill="#5F5E5A">▼</text>
+<rect x="24" y="254" width="150" height="42" rx="6" fill="#30302E" stroke="#444441" stroke-width="0.5"/>
+<text x="99" y="280" font-size="13" text-anchor="middle" fill="#888780">Mcal</text>
+<text x="99" y="304" font-size="10" text-anchor="middle" fill="#5F5E5A">▼</text>
+<rect x="24" y="306" width="150" height="42" rx="6" fill="#30302E" stroke="#444441" stroke-width="0.5"/>
+<text x="99" y="332" font-size="13" text-anchor="middle" fill="#888780">Target</text>
+<text x="24" y="370" font-size="12" fill="#888780">위: 추상화 · 아래: 구체화</text>
+<text x="230" y="104" font-size="14" font-weight="500" fill="#FAC775">들어갈 파일</text>
+<text x="244" y="127" font-size="13" fill="#D3D1C7">• SafetyMgr.c/.h  비상정지, 하트비트 200ms 감시, 안전 상태 전이</text>
+<text x="244" y="150" font-size="13" fill="#D3D1C7">• DriveCtrl.c/.h  주행 명령 → 좌우 모터 출력, 출력 제한·램프</text>
+<text x="244" y="173" font-size="13" fill="#D3D1C7">• Monitor.c/.h    초음파·IMU 값 감시, 기울어짐·충돌 감지</text>
+<text x="244" y="196" font-size="13" fill="#D3D1C7">• LogMgr.c/.h     통신 단절 시 최근 상태 보관</text>
+<text x="230" y="242" font-size="14" font-weight="500" fill="#FAC775">규칙</text>
+<text x="244" y="265" font-size="13" fill="#D3D1C7">• 포함하는 헤더는 Rte.h 하나 (Bsw, Mcal, HAL 직접 호출 금지)</text>
+<text x="244" y="288" font-size="13" fill="#D3D1C7">• CAN ID, 비트 위치, HAL 이름을 쓰지 않음 — 값은 mm, %, deg 단위</text>
+<text x="244" y="311" font-size="13" fill="#D3D1C7">• 공개 함수는 <lt;모듈>gt;_Init()과 <lt;모듈>gt;_Run10ms() 같은 주기 함수뿐</text>
+<text x="244" y="334" font-size="13" fill="#D3D1C7">• App 모듈끼리 직접 부르지 않고 Rte를 거쳐 값을 주고받음</text>
+<text x="230" y="380" font-size="14" font-weight="500" fill="#FAC775">관련 이슈</text>
+<text x="244" y="403" font-size="13" fill="#D3D1C7">• #51~#54 하트비트·비상정지, #48~#50 모터, #55·#56 IMU (W2)</text>
+</svg>
