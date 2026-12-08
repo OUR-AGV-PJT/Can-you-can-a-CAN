@@ -17,11 +17,11 @@
 <rect x="630.6" y="206" width="9.4" height="50" fill="url(#hatch)" stroke="#E24B4A"/>
 </g>
 <g font-size="14" font-weight="500" text-anchor="middle" dominant-baseline="central">
-<text x="152" y="91" fill="#712B13">안전</text>
-<text x="290" y="91" fill="#3C3489">명령</text>
-<text x="440" y="91" fill="#085041">상태</text>
-<text x="580" y="91" fill="#0C447C">ECU</text>
-<text x="125" y="231" fill="#633806">로그</text>
+<text x="115" y="91" fill="#712B13">안전</text>
+<text x="265" y="91" fill="#3C3489">명령</text>
+<text x="415" y="91" fill="#085041">상태</text>
+<text x="565" y="91" fill="#0C447C">ECU</text>
+<text x="115" y="231" fill="#633806">로그</text>
 <text x="410" y="231" fill="#444441">미사용 (확장 여유)</text>
 </g>
 <g stroke="#73726C" stroke-width="1.2" stroke-dasharray="3 3">
