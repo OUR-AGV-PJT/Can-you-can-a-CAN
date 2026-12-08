@@ -1,33 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="760" height="442" viewBox="0 0 760 442" font-family="'Noto Sans KR','Malgun Gothic',sans-serif">
-<rect width="760" height="442" rx="12" fill="#262624"/>
-<text x="24" y="38" font-size="20" font-weight="500" fill="#ECEBE6">firmware/Test — 단위 테스트</text>
-<text x="24" y="62" font-size="13" fill="#B4B2A9">PC에서 모듈 하나씩 떼어 시험합니다. 하드웨어 없이 실행됩니다.</text>
-<line x1="24" y1="76" x2="736" y2="76" stroke="#444441" stroke-width="0.5"/>
-<rect x="24" y="98" width="150" height="42" rx="6" fill="#30302E" stroke="#444441" stroke-width="0.5"/>
-<text x="99" y="124" font-size="13" text-anchor="middle" fill="#888780">App</text>
-<text x="99" y="148" font-size="10" text-anchor="middle" fill="#5F5E5A">▼</text>
-<rect x="24" y="150" width="150" height="42" rx="6" fill="#30302E" stroke="#444441" stroke-width="0.5"/>
-<text x="99" y="176" font-size="13" text-anchor="middle" fill="#888780">Rte</text>
-<text x="99" y="200" font-size="10" text-anchor="middle" fill="#5F5E5A">▼</text>
-<rect x="24" y="202" width="150" height="42" rx="6" fill="#30302E" stroke="#444441" stroke-width="0.5"/>
-<text x="99" y="228" font-size="13" text-anchor="middle" fill="#888780">Bsw</text>
-<text x="99" y="252" font-size="10" text-anchor="middle" fill="#5F5E5A">▼</text>
-<rect x="24" y="254" width="150" height="42" rx="6" fill="#30302E" stroke="#444441" stroke-width="0.5"/>
-<text x="99" y="280" font-size="13" text-anchor="middle" fill="#888780">Mcal</text>
-<text x="99" y="304" font-size="10" text-anchor="middle" fill="#5F5E5A">▼</text>
-<rect x="24" y="306" width="150" height="42" rx="6" fill="#30302E" stroke="#444441" stroke-width="0.5"/>
-<text x="99" y="332" font-size="13" text-anchor="middle" fill="#888780">Target</text>
-<rect x="182" y="98" width="14" height="250" rx="4" fill="#444441" stroke="#D3D1C7" stroke-width="1.5"/>
-<text x="24" y="370" font-size="12" fill="#D3D1C7">모든 층에서 함께 사용</text>
-<text x="230" y="104" font-size="14" font-weight="500" fill="#FAC775">들어갈 파일</text>
-<text x="244" y="127" font-size="13" fill="#D3D1C7">• test_<lt;모듈>gt;.c  Unity로 작성한 시험</text>
-<text x="244" y="150" font-size="13" fill="#D3D1C7">• 모의 함수       CMock 자동 생성 또는 직접 작성</text>
-<text x="230" y="196" font-size="14" font-weight="500" fill="#FAC775">시험 방법</text>
-<text x="244" y="219" font-size="13" fill="#D3D1C7">• App 시험 → Rte를 모의 함수로 대체</text>
-<text x="244" y="242" font-size="13" fill="#D3D1C7">• Bsw 시험 → Mcal을 모의 함수로 대체</text>
-<text x="244" y="265" font-size="13" fill="#D3D1C7">• 안전 기능은 경계값 필수 — 하트비트 199ms 주행 / 200ms 정지</text>
-<text x="230" y="311" font-size="14" font-weight="500" fill="#FAC775">실행</text>
-<text x="244" y="334" font-size="13" fill="#D3D1C7">• PC 빌드로 실행, GitHub Actions에서 푸시마다 자동 실행</text>
-<text x="230" y="380" font-size="14" font-weight="500" fill="#FAC775">관련 이슈</text>
-<text x="244" y="403" font-size="13" fill="#D3D1C7">• #33 테스트 프레임워크 (W1), #66 안전 단위 테스트, #67 CI (W2)</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="835" viewBox="0 0 640 522" xml:space="preserve" font-family="'Noto Sans KR','Malgun Gothic',sans-serif">
+<rect width="640" height="522" rx="10" fill="#262624"/>
+<text x="30" y="34" font-size="20" font-weight="500" fill="#ECEBE6">firmware/Test — 단위 테스트</text>
+<text x="30" y="58" font-size="13" fill="#B4B2A9">PC에서 모듈 하나씩 떼어 시험합니다. 하드웨어 없이 실행됩니다.</text>
+<rect x="30" y="76" width="106" height="36" rx="6" fill="#30302E" stroke="#444441" stroke-width="0.5"/>
+<text x="83" y="99" font-size="13" text-anchor="middle" fill="#888780">App</text>
+<text x="142" y="98" font-size="11" text-anchor="middle" fill="#888780">›</text>
+<rect x="149" y="76" width="106" height="36" rx="6" fill="#30302E" stroke="#444441" stroke-width="0.5"/>
+<text x="202" y="99" font-size="13" text-anchor="middle" fill="#888780">Rte</text>
+<text x="261" y="98" font-size="11" text-anchor="middle" fill="#888780">›</text>
+<rect x="268" y="76" width="106" height="36" rx="6" fill="#30302E" stroke="#444441" stroke-width="0.5"/>
+<text x="321" y="99" font-size="13" text-anchor="middle" fill="#888780">Bsw</text>
+<text x="380" y="98" font-size="11" text-anchor="middle" fill="#888780">›</text>
+<rect x="387" y="76" width="106" height="36" rx="6" fill="#30302E" stroke="#444441" stroke-width="0.5"/>
+<text x="440" y="99" font-size="13" text-anchor="middle" fill="#888780">Mcal</text>
+<text x="499" y="98" font-size="11" text-anchor="middle" fill="#888780">›</text>
+<rect x="506" y="76" width="106" height="36" rx="6" fill="#30302E" stroke="#444441" stroke-width="0.5"/>
+<text x="559" y="99" font-size="13" text-anchor="middle" fill="#888780">Target</text>
+<rect x="30" y="118" width="581" height="6" rx="3" fill="#888780"/>
+<text x="30" y="142" font-size="13" fill="#D3D1C7">모든 층에서 함께 사용</text>
+<line x1="30" y1="152" x2="610" y2="152" stroke="#444441" stroke-width="0.5"/>
+<text x="30" y="178" font-size="15" font-weight="500" fill="#FAC775">들어갈 파일</text>
+<text x="42" y="203" font-size="14" fill="#D3D1C7">• test_&lt;모듈&gt;.c  Unity로 작성한 시험</text>
+<text x="42" y="228" font-size="14" fill="#D3D1C7">• 모의 함수       CMock 자동 생성 또는 직접 작성</text>
+<text x="30" y="278" font-size="15" font-weight="500" fill="#FAC775">시험 방법</text>
+<text x="42" y="303" font-size="14" fill="#D3D1C7">• App 시험 → Rte를 모의 함수로 대체</text>
+<text x="42" y="328" font-size="14" fill="#D3D1C7">• Bsw 시험 → Mcal을 모의 함수로 대체</text>
+<text x="42" y="353" font-size="14" fill="#D3D1C7">• 안전 기능은 경계값 필수 — 하트비트 199ms 주행 / 200ms 정지</text>
+<text x="30" y="403" font-size="15" font-weight="500" fill="#FAC775">실행</text>
+<text x="42" y="428" font-size="14" fill="#D3D1C7">• PC 빌드로 실행, GitHub Actions에서 푸시마다 자동 실행</text>
+<text x="30" y="478" font-size="15" font-weight="500" fill="#FAC775">관련 이슈</text>
+<text x="42" y="503" font-size="14" fill="#D3D1C7">• #33 테스트 프레임워크 (W1), #66 안전 단위 테스트, #67 CI (W2)</text>
 </svg>
