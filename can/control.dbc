@@ -14,6 +14,36 @@ VERSION "0.1"
 
 // [NS_] 이 파일에서 쓸 수 있는 키워드 목록입니다.
 //       DBC 편집기가 자동으로 넣는 고정 문구라 수정할 일이 없습니다.
+//       아래 목록 중 이 파일에서 실제로 쓰는 것은 [사용] 표시한 5개뿐입니다.
+//
+//   NS_DESC_          새 키워드 설명 (옛 형식의 흔적, 사용 안 함)
+//   CM_               설명문(Comment)                                  [사용]
+//   BA_DEF_           속성 정의 (속성 이름·타입 선언)                    [사용]
+//   BA_               속성 값 지정                                     [사용]
+//   VAL_              신호 값에 이름 붙이기 (0="NONE")                   [사용]
+//   CAT_DEF_          카테고리 정의 (옛 Vector 도구용)
+//   CAT_              노드·메시지에 카테고리 지정 (옛 도구용)
+//   FILTER            메시지 필터 (옛 도구용)
+//   BA_DEF_DEF_       속성 기본값                                      [사용]
+//   EV_DATA_          환경 변수 데이터 (CANoe 시뮬레이션용)
+//   ENVVAR_DATA_      데이터 타입 환경 변수 (CANoe용)
+//   SGTYPE_           신호 타입 정의 (여러 신호가 재사용하는 형식 틀)
+//   SGTYPE_VAL_       신호 타입의 값 이름
+//   BA_DEF_SGTYPE_    신호 타입용 속성 정의
+//   BA_SGTYPE_        신호 타입용 속성 값
+//   SIG_TYPE_REF_     신호에 신호 타입 연결
+//   VAL_TABLE_        여러 신호가 같이 쓰는 공용 값 표
+//   SIG_GROUP_        신호 묶음
+//   SIG_VALTYPE_      신호를 float/double로 지정
+//   SIGTYPE_VALTYPE_  신호 타입을 float/double로 지정
+//   BO_TX_BU_         한 메시지의 송신 노드가 여럿일 때 추가 지정
+//   BA_DEF_REL_       관계 속성 정의 (예: 노드 X가 메시지 Y를 받을 때의 속성)
+//   BA_REL_           관계 속성 값
+//   BA_DEF_DEF_REL_   관계 속성 기본값
+//   BU_SG_REL_        노드-신호 관계
+//   BU_EV_REL_        노드-환경 변수 관계
+//   BU_BO_REL_        노드-메시지 관계
+//   SG_MUL_VAL_       확장 멀티플렉싱 (한 ID 안에서 내용이 여러 단계로 바뀌는 메시지)
 NS_ :
 	NS_DESC_
 	CM_
