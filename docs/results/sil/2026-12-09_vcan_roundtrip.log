@@ -1,0 +1,32 @@
+# #38 vcan 양방향 시험 결과 (2026-12-09, WSL Ubuntu 26.04, vcan0)
+# 명령: firmware/Test/sil/vcan_roundtrip.sh 3
+# Jetson 흉내: cansend로 20ms마다 0x080 하트비트(RUNNING) + 0x100 DRIVE_CMD(50%, -20%, LANE_KEEP), 3초 뒤 중단
+
+== 단위 시험 (ctest --preset sil) ==
+100% tests passed, 0 tests failed out of 3   (test_Os, test_Com, test_codec)
+
+== ecu_sim 출력 (마지막 3줄) ==
+[  3006 ms] DRIVE speed=50% steer=-20% mode=2 | HB age=9ms state=1 | cntErr=0 ovf=0 overrun=0
+[  4006 ms] DRIVE speed=50% steer=-20% mode=2 | HB age=29ms state=1 | cntErr=0 ovf=0 overrun=0
+[  5006 ms] DRIVE speed=50% steer=-20% mode=2 | HB age=569ms state=1 | cntErr=0 ovf=0 overrun=0
+
+== ECU 송신 프레임 (candump) ==
+0x010 ESTOP_STATUS  566개  간격 평균 10.0ms 최소 9.2ms  최대 10.9ms   (DBC 10ms)
+0x200 MOTOR_STATUS  283개  간격 평균 20.0ms 최소 19.5ms 최대 20.6ms   (DBC 20ms)
+0x220 SENSOR_STATUS 114개  간격 평균 50.0ms 최소 49.2ms 최대 50.7ms   (DBC 50ms)
+0x300 ECU_STATUS     57개  간격 평균 100.0ms 최소 99.8ms 최대 100.3ms (DBC 100ms)
+0x300 롤링 카운터: 0 1 2 3 4 5 6 7 8 9 A B C D E F 0 1 2 3
+
+== 판정 ==
+[PASS] STM32(ecu_sim)이 DRIVE_CMD 50%/-20%/LANE_KEEP 해석
+[PASS] STM32가 하트비트(JetsonState RUNNING) 수신
+[PASS] 하트비트를 끊은 뒤 경과 시간이 200ms 이상으로 늘어남 (569ms)
+[PASS] 롤링 카운터 오류 0
+[PASS] STM32 → Jetson 0x010 송신 확인
+[PASS] STM32 → Jetson 0x200 송신 확인
+[PASS] STM32 → Jetson 0x220 송신 확인
+[PASS] STM32 → Jetson 0x300 송신 확인
+
+== 참고 ==
+- App(SafetyMgr, DriveCtrl) 구현 전이라 상태 메시지 값은 기본값(ECU INIT, 모터 0, ESTOP 없음)
+- Jetson 쪽은 실제 게이트웨이(#37)가 아니라 cansend로 흉내 냄
