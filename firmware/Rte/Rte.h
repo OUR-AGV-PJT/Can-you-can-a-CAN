@@ -16,6 +16,20 @@ typedef uint8 Rte_DriveModeType;
 #define RTE_DRIVEMODE_LANE_KEEP		(2u)	// 바닥 선 따라 주행 (LKA)
 #define RTE_DRIVEMODE_FOLLOW		(3u)	// 앞 물체와 거리 유지하며 따라감 (ACC)
 
+/* 정지 요청 사유 (STOP_REQUEST.StopReason) */
+typedef uint8 Rte_StopReasonType;
+#define RTE_STOPREASON_NONE			(0u)	// 사유 없음
+#define RTE_STOPREASON_STOP_SIGN	(1u)	// 정지 표지판 인식
+#define RTE_STOPREASON_OBJECT		(2u)	// 물체 인식
+#define RTE_STOPREASON_OPERATOR		(3u)	// 운영자 요청
+
+/* Jetson 상태 (JETSON_HEARTBEAT.JetsonState) */
+typedef uint8 Rte_JetsonStateType;
+#define RTE_JETSONSTATE_INIT		(0u)	// 시작 중
+#define RTE_JETSONSTATE_RUNNING		(1u)	// 정상 동작
+#define RTE_JETSONSTATE_DEGRADED	(2u)	// 일부 기능 저하
+#define RTE_JETSONSTATE_SHUTDOWN	(3u)	// 종료 중
+
 /* 비상정지 원인 (ESTOP_STATUS.EstopCause) */
 typedef uint8 Rte_EstopCauseType;
 #define RTE_ESTOP_NONE				(0u)	// 원인 없음
@@ -42,6 +56,12 @@ typedef struct {
 	Rte_DriveModeType	mode;			// 주행 모드
 } Rte_DriveCmdType;
 
+/* Jetson 정지 요청 */
+typedef struct {
+	boolean				active;			// 정지 요청 중
+	Rte_StopReasonType	reason;			// 사유
+} Rte_StopRequestType;
+
 /* 비상정지 상태 */
 typedef struct {
 	boolean				active;			// 비상정지 중
@@ -66,8 +86,12 @@ typedef struct {
 Std_ReturnType Rte_Read_DriveCmd(Rte_DriveCmdType *cmd);
 
 
-/* 정지 요청 여부 */
-Std_ReturnType Rte_Read_StopRequest(boolean *request);
+/* 정지 요청 여부와 사유 */
+Std_ReturnType Rte_Read_StopRequest(Rte_StopRequestType *request);
+
+
+/* Jetson 상태 (하트비트에 실려 옴) */
+Std_ReturnType Rte_Read_JetsonState(Rte_JetsonStateType *state);
 
 
 /* 마지막 하트비트 이후 경과 시간 (ms) */
