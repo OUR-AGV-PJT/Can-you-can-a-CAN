@@ -11,26 +11,26 @@
 
 /* 주행 모드 (DRIVE_CMD.DriveMode) */
 typedef uint8 Rte_DriveModeType;
-#define RTE_DRIVEMODE_STOP			(0u)
-#define RTE_DRIVEMODE_MANUAL		(1u)
-#define RTE_DRIVEMODE_LANE_KEEP		(2u)
-#define RTE_DRIVEMODE_FOLLOW		(3u)
+#define RTE_DRIVEMODE_STOP			(0u)	// 정지
+#define RTE_DRIVEMODE_MANUAL		(1u)	// 게임패드로 직접 조종
+#define RTE_DRIVEMODE_LANE_KEEP		(2u)	// 바닥 선 따라 주행 (LKA)
+#define RTE_DRIVEMODE_FOLLOW		(3u)	// 앞 물체와 거리 유지하며 따라감 (ACC)
 
 /* 비상정지 원인 (ESTOP_STATUS.EstopCause) */
 typedef uint8 Rte_EstopCauseType;
-#define RTE_ESTOP_NONE				(0u)
-#define RTE_ESTOP_OBSTACLE			(1u)
-#define RTE_ESTOP_HEARTBEAT_TIMEOUT	(2u)
-#define RTE_ESTOP_STOP_REQUEST		(3u)
-#define RTE_ESTOP_TILT				(4u)
-#define RTE_ESTOP_COLLISION			(5u)
+#define RTE_ESTOP_NONE				(0u)	// 원인 없음
+#define RTE_ESTOP_OBSTACLE			(1u)	// 초음파 장애물 근접
+#define RTE_ESTOP_HEARTBEAT_TIMEOUT	(2u)	// Jetson 하트비트 200ms 미수신
+#define RTE_ESTOP_STOP_REQUEST		(3u)	// Jetson 정지 요청 (0x110)
+#define RTE_ESTOP_TILT				(4u)	// 기울어짐 감지
+#define RTE_ESTOP_COLLISION			(5u)	// 충돌 충격 감지
 
 /* ECU 상태 (ECU_STATUS.EcuState) */
 typedef uint8 Rte_EcuStateType;
-#define RTE_ECUSTATE_INIT			(0u)
-#define RTE_ECUSTATE_NORMAL			(1u)
-#define RTE_ECUSTATE_SAFE_STOP		(2u)
-#define RTE_ECUSTATE_FAULT			(3u)
+#define RTE_ECUSTATE_INIT			(0u)	// 시작·자가 진단 중
+#define RTE_ECUSTATE_NORMAL			(1u)	// 정상 (주행 가능)
+#define RTE_ECUSTATE_SAFE_STOP		(2u)	// 안전 정지 중
+#define RTE_ECUSTATE_FAULT			(3u)	// 고장
 
 /* 고장 이벤트 번호 (Dem에서 정의 예정) */
 typedef uint16 Rte_FaultIdType;

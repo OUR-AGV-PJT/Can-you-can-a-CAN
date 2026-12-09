@@ -6,11 +6,11 @@
 #include <stdbool.h>
 
 /* CPU 정보 (STM32F103: 32비트, 리틀 엔디언) */
-#define CPU_TYPE_32			(32u)
+#define CPU_TYPE_32			(32u)	// 32비트 CPU
 #define LOW_BYTE_FIRST		(0u)	// 리틀 엔디언
 #define HIGH_BYTE_FIRST		(1u)	// 빅 엔디언
-#define CPU_TYPE			CPU_TYPE_32
-#define CPU_BYTE_ORDER		LOW_BYTE_FIRST
+#define CPU_TYPE			CPU_TYPE_32		// 이 칩은 32비트
+#define CPU_BYTE_ORDER		LOW_BYTE_FIRST	// 이 칩은 리틀 엔디언
 
 /* 정수 타입 */
 typedef uint8_t		uint8;
@@ -28,11 +28,11 @@ typedef double		float64;
 typedef bool		boolean;
 
 #ifndef TRUE
-#define TRUE		(true)
+#define TRUE		(true)	// 참
 #endif
 
 #ifndef FALSE
-#define FALSE		(false)
+#define FALSE		(false)	// 거짓
 #endif
 
 #endif /* PLATFORM_TYPES_H */
