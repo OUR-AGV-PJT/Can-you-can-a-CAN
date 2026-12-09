@@ -1,0 +1,150 @@
+# 펌웨어 CI: 푸시·PR마다 PC 빌드·단위 시험·커버리지, 정적 분석, 보드 빌드, SIL 시나리오 (#13, #67, F13)
+# - firmware/, can/, tools/diag/, 이 파일이 바뀔 때만 실행
+name: Firmware CI
+
+on:
+  push:
+    paths:
+      - 'firmware/**'
+      - 'can/**'
+      - 'tools/diag/**'
+      - '.github/workflows/firmware-ci.yml'
+  pull_request:
+    paths:
+      - 'firmware/**'
+      - 'can/**'
+      - 'tools/diag/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # PC 빌드 + Unity 단위 시험 + gcov 커버리지
+  unit-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 도구 설치
+        run: sudo apt-get update && sudo apt-get install -y ninja-build lcov
+
+      - name: 빌드 (sil 프리셋, 커버리지 켬)
+        working-directory: firmware
+        run: |
+          cmake --preset sil -DFW_COVERAGE=ON
+          cmake --build --preset sil
+
+      - name: 단위 시험
+        working-directory: firmware
+        run: ctest --preset sil
+
+      - name: 커버리지 요약 (시험 대상 모듈)
+        working-directory: firmware
+        run: |
+          lcov --capture --directory build/sil --output-file coverage.info --ignore-errors mismatch,inconsistent
+          lcov --extract coverage.info '*/firmware/App/*' '*/firmware/Bsw/*' --output-file app_bsw.info --ignore-errors unused
+          lcov --remove app_bsw.info '*/Bsw/Com/gen/*' --output-file app_bsw.info --ignore-errors unused
+          lcov --list app_bsw.info | tee coverage.txt
+          echo '### 커버리지 (App·BSW, 생성 코드 제외)' >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          lcov --summary app_bsw.info 2>&1 | tail -4 >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+      - name: 커버리지 결과 보관
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: firmware/coverage.txt
+
+  # cppcheck 정적 분석 (MISRA C 일부 포함, 경고는 표시만 하고 빌드를 막지 않음)
+  static-analysis:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: cppcheck 설치
+        run: sudo apt-get update && sudo apt-get install -y cppcheck
+
+      - name: cppcheck
+        working-directory: firmware
+        run: |
+          INC=$(find Common Mcal Bsw Rte App Config -type d -printf '-I %p ')
+          cppcheck --std=c11 --enable=warning,style,performance,portability \
+            --inline-suppr --suppress=missingIncludeSystem --suppress=unusedFunction \
+            --template='{file}:{line}: {severity}: {message} [{id}]' \
+            $INC -i Bsw/Com/gen \
+            Common Bsw Rte App Config Mcal/host 2> cppcheck.txt || true
+          cppcheck --std=c11 --addon=misra --inline-suppr --suppress=missingIncludeSystem \
+            --template='{file}:{line}: {severity}: {message} [{id}]' \
+            $INC -i Bsw/Com/gen Common Bsw Rte App Config 2> misra.txt || true
+          echo "### cppcheck: $(grep -c ': ' cppcheck.txt || true)건, MISRA 지적: $(grep -c ': ' misra.txt || true)건" >> $GITHUB_STEP_SUMMARY
+          cat cppcheck.txt
+          while IFS= read -r line; do
+            f=$(echo "$line" | cut -d: -f1); l=$(echo "$line" | cut -d: -f2); m=$(echo "$line" | cut -d: -f3-)
+            echo "::warning file=firmware/$f,line=$l::$m"
+          done < cppcheck.txt
+
+      - name: 분석 결과 보관
+        uses: actions/upload-artifact@v4
+        with:
+          name: cppcheck
+          path: |
+            firmware/cppcheck.txt
+            firmware/misra.txt
+
+  # 보드 빌드 (arm-none-eabi-gcc), .elf 보관 (나중에 Jetson 러너로 굽기 #CD)
+  board-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: ARM 툴체인 설치
+        run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi ninja-build
+
+      - name: 빌드 (stm32-debug 프리셋)
+        working-directory: firmware
+        run: |
+          cmake --preset stm32-debug
+          cmake --build build/stm32-debug 2>&1 | tee build.txt
+          grep -A2 "Memory region" build.txt >> $GITHUB_STEP_SUMMARY || true
+
+      - name: 펌웨어 보관
+        uses: actions/upload-artifact@v4
+        with:
+          name: agv_ecu
+          path: firmware/build/stm32-debug/agv_ecu.elf
+
+  # SIL 시나리오 (vcan0 + ecu_sim + 진단 도구)
+  sil-scenario:
+    runs-on: ubuntu-latest
+    needs: unit-test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 도구 설치
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build can-utils
+          sudo modprobe vcan || (sudo apt-get install -y linux-modules-extra-$(uname -r) && sudo modprobe vcan)
+          sudo ip link add dev vcan0 type vcan
+          sudo ip link set up vcan0
+
+      - name: ecu_sim 빌드
+        working-directory: firmware
+        run: |
+          cmake --preset sil
+          cmake --build --preset sil
+
+      - name: 시나리오 실행
+        run: python3 firmware/Test/sil/scenario.py --out sil-results
+
+      - name: 결과 요약
+        if: always()
+        run: cat sil-results/*_scenarios.md >> $GITHUB_STEP_SUMMARY || true
+
+      - name: 결과 보관
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sil-results
+          path: sil-results/

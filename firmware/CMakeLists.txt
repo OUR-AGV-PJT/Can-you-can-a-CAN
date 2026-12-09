@@ -72,6 +72,13 @@ elseif(FW_TARGET STREQUAL "host")
 
 	add_compile_options(-Wall -Wextra)
 
+	# 커버리지 측정 (CI에서 -DFW_COVERAGE=ON, gcov·lcov로 요약)
+	option(FW_COVERAGE "gcov 커버리지 측정" OFF)
+	if(FW_COVERAGE)
+		add_compile_options(--coverage -O0)
+		add_link_options(--coverage)
+	endif()
+
 	# 공통 층(Common, App, Rte, Bsw, Config) 전체를 PC 컴파일러로 빌드
 	# Windows에서도 모든 공통 파일이 타겟에 속하고 컴파일 오류를 바로 확인할 수 있게 함
 	add_library(fw_core STATIC ${FW_SHARED_FILES})
