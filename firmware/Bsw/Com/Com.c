@@ -288,30 +288,31 @@ void Com_MainFunctionRx(void)
 }
 
 
-/* 주기가 된 상태 메시지 송신 */
+/* 주기가 된 상태 메시지 송신 (카운터를 넣고 포장한 뒤 보냄) */
 void Com_MainFunctionTx(void)
 {
 	uint8 buf[CAN_DATA_LENGTH_MAX];
+	int len;
 
 	if (com_tx_is_due(&com_txEstopSched) == TRUE) {
 		com_txEstop.estop_counter = com_txEstopSched.counter;
-		com_tx_send(CONTROL_ESTOP_STATUS_FRAME_ID, buf,
-			control_estop_status_pack(buf, &com_txEstop, sizeof(buf)), &com_txEstopSched);
+		len = control_estop_status_pack(buf, &com_txEstop, sizeof(buf));
+		com_tx_send(CONTROL_ESTOP_STATUS_FRAME_ID, buf, len, &com_txEstopSched);
 	}
 	if (com_tx_is_due(&com_txMotorSched) == TRUE) {
 		com_txMotor.motor_counter = com_txMotorSched.counter;
-		com_tx_send(CONTROL_MOTOR_STATUS_FRAME_ID, buf,
-			control_motor_status_pack(buf, &com_txMotor, sizeof(buf)), &com_txMotorSched);
+		len = control_motor_status_pack(buf, &com_txMotor, sizeof(buf));
+		com_tx_send(CONTROL_MOTOR_STATUS_FRAME_ID, buf, len, &com_txMotorSched);
 	}
 	if (com_tx_is_due(&com_txSensorSched) == TRUE) {
 		com_txSensor.sensor_counter = com_txSensorSched.counter;
-		com_tx_send(CONTROL_SENSOR_STATUS_FRAME_ID, buf,
-			control_sensor_status_pack(buf, &com_txSensor, sizeof(buf)), &com_txSensorSched);
+		len = control_sensor_status_pack(buf, &com_txSensor, sizeof(buf));
+		com_tx_send(CONTROL_SENSOR_STATUS_FRAME_ID, buf, len, &com_txSensorSched);
 	}
 	if (com_tx_is_due(&com_txEcuSched) == TRUE) {
 		com_txEcu.ecu_counter = com_txEcuSched.counter;
-		com_tx_send(CONTROL_ECU_STATUS_FRAME_ID, buf,
-			control_ecu_status_pack(buf, &com_txEcu, sizeof(buf)), &com_txEcuSched);
+		len = control_ecu_status_pack(buf, &com_txEcu, sizeof(buf));
+		com_tx_send(CONTROL_ECU_STATUS_FRAME_ID, buf, len, &com_txEcuSched);
 	}
 }
 

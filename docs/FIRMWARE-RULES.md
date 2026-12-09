@@ -38,7 +38,9 @@ firmware/
 │   │   └── gen/            # DBC에서 생성한 코드 (직접 수정 금지)
 │   ├── Dem/                # 고장코드 관리
 │   ├── Dcm/                # UDS 진단 응답 (BLE)
-│   └── NvM/                # 비휘발성 저장
+│   ├── IoHwAb/             # 장치 추상화: 모터(PCA9685·TB6612), 초음파, IMU(MPU-6050)
+│   ├── EcuM/               # 시작 순서 관리 (보드·PC 공통 초기화)
+│   └── NvM/                # 비휘발성 저장 (후속)
 ├── Mcal/
 │   ├── stm32/              # 보드용 MCAL: 안에서 HAL 호출
 │   └── host/               # PC용 MCAL: SocketCAN, 모의 I2C·센서·플래시
@@ -150,17 +152,19 @@ typedef uint8 Std_ReturnType;
 - 하드웨어 하나(CAN, I2C, 입력 캡처, UART, 플래시, GPIO, 워치독, 타이머)를 모듈 하나로 감쌉니다.
 - 함수 단위는 **기능 단위**로 크게 잡습니다. HAL 함수마다 1:1로 만들지 않습니다.
   - 예: 초음파는 펄스 측정 HAL을 감추고 `Icu_GetDistanceMm()` 하나만 공개합니다.
-- 기본 모듈과 함수(초안):
+- 모듈과 함수 (파일은 `Mcal_<모듈>.h`, 4절):
 
-| 모듈 | 공개 함수 | 보드용 내부 | PC용 내부 |
+| 모듈 | 공개 함수 | 보드용 내부 | PC용 내부 (SIL) |
 |---|---|---|---|
-| `Can` | `Can_Init`, `Can_Write` / 콜백 `Com_RxIndication` | bxCAN HAL, 수신 인터럽트 | SocketCAN `vcan0` |
-| `I2c` | `I2c_Write`, `I2c_Read` | I2C1 HAL | 쓴 값 기록, 정해 둔 값 반환 |
-| `Icu` | `Icu_GetDistanceMm` | TIM 입력 캡처 | 시험 스크립트가 넣은 값 |
-| `Uart` | `Uart_Write`, `Uart_Read` | USART1 HAL (HM-10) | 가상 시리얼(pty) |
-| `Fls` | `Fls_Erase`, `Fls_Write`, `Fls_Read` | 내부 플래시 HAL | PC 파일 |
-| `Gpt` | `Gpt_GetTickMs` | SysTick | `clock_gettime` |
-| `Wdg` | `Wdg_Init`, `Wdg_Trigger` | IWDG | 빈 함수 |
+| `Can` | `Can_Init`, `Can_Write`, `Can_MainFunction_Read`, `Can_IsBusOff` / 콜백 `Com_RxIndication` | bxCAN HAL, 수신 인터럽트 | SocketCAN `vcan0` 폴링 |
+| `I2c` | `I2c_Write`, `I2c_Read` | I2C1 HAL, 2ms 제한, 오류 시 재초기화 | 가상 PCA9685·MPU-6050 |
+| `Icu` | `Icu_Init`, `Icu_StartMeasurement`, `Icu_GetDistanceMm` | PB4 Trig + TIM3 CH2 입력 캡처 | SIL 입력 `distance_mm` |
+| `Uart` | `Uart_Init`, `Uart_Write`, `Uart_Read` | USART1 HAL (HM-10), 인터럽트 송수신 | 가상 터미널(pty) |
+| `Gpt` | `Gpt_Init`, `Gpt_GetTickMs` | SysTick | `clock_gettime` |
+| `Wdg` | `Wdg_Trigger` | IWDG (약 0.8초) | 빈 함수 |
+| `Fls` | (후속) `Fls_Erase`, `Fls_Write`, `Fls_Read` | 내부 플래시 HAL | PC 파일 |
+
+- PC용 가상 장치의 값과 고장은 SIL 입력 파일(`/tmp/ecu_sim_input`, `Mcal/host/SimInput.h`)로 넣습니다.
 
 - `Mcal`에는 판단 로직을 넣지 않습니다. 값을 읽고 쓰는 일만 합니다.
 
@@ -168,8 +172,10 @@ typedef uint8 Std_ReturnType;
 
 - `Os`: 주기 태스크 표(`Os_Cfg.h`)에 등록된 함수를 1/10/100ms마다 호출합니다. 태스크 하나의 실행 시간이 주기를 넘지 않게 합니다.
 - `Com`: DBC 생성 코드(`Bsw/Com/gen/`)로 신호를 포장·해석하고, 롤링 카운터와 수신 시각을 관리합니다. CAN ID와 비트 위치는 `Com` 밖으로 나가지 않습니다.
-- `Dem`: 고장 이벤트를 받아 고장코드 상태를 관리하고, 저장은 `NvM`에 맡깁니다.
-- `Dcm`: BLE로 들어온 UDS 요청을 해석해 `Dem`에 조회·삭제를 요청합니다.
+- `Dem`: 고장 이벤트를 받아 고장코드 상태(ISO 14229 testFailed·confirmed)를 RAM에 관리합니다. 내부 플래시 저장은 `NvM`(후속)에 맡깁니다.
+- `Dcm`: BLE로 들어온 UDS 요청을 해석해 `Dem`에 조회·삭제를 요청합니다. 프레임 형식은 `Bsw/Dcm/Dcm.h`에 있습니다.
+- `IoHwAb`: MCAL 위에서 장치(모터, 초음파, IMU)를 물리값(%, mm, 0.1deg)으로 제공합니다. `Rte`는 MCAL 대신 이 모듈을 부릅니다.
+- `EcuM`: 모든 층의 `_Init`을 정해진 순서로 부릅니다. 시작하면 가장 먼저 모터 정지 명령을 보냅니다.
 - `NvM`: 저장 블록 단위로 `Fls`를 사용합니다. 모터 정지 상태에서만 지우기·쓰기를 수행합니다(README F10).
 
 ### 6.3 Rte
@@ -241,8 +247,15 @@ README 5.7절 규칙에 아래를 더합니다.
   - Bsw 시험: `Mcal`을 모의 함수로 대체
 - 안전 기능(비상정지, 하트비트 타임아웃, 상태 전이)은 경계값 시험을 반드시 포함합니다.
   - 예: 하트비트 199ms는 주행 유지, 200ms는 정지
-- SIL 시나리오(정상 주행 → 장애물 → 하트비트 단절 → 복귀)는 `vcan0`에서 스크립트로 실행합니다(#68).
-- PC 빌드와 단위 테스트는 GitHub Actions에서 푸시마다 실행합니다(#67).
+- App 시험은 공용 가짜 Rte(`Test/fake_Rte.c`)로 입력을 정하고 출력·고장 보고를 확인합니다.
+- SIL 시나리오(정상 주행 → 장애물 → 하트비트 단절 → 복귀, 기울기, 센서 고장)는 `vcan0`에서 스크립트로 실행합니다(#68).
+  ```
+  wsl -d Ubuntu-26.04 -- bash firmware/Test/sil/setup_vcan.sh     # vcan0 준비 (sudo)
+  cmake --preset sil && cmake --build --preset sil                 # ecu_sim 빌드 (firmware/에서)
+  python3 firmware/Test/sil/scenario.py --repeat 3                  # 결과: docs/results/sil/
+  ```
+- 진단 조회는 `tools/diag/agv_diag.py`(ping, count, read, clear)를 씁니다. SIL에서는 `/tmp/ecu_sim_uart`에 연결합니다.
+- GitHub Actions(`firmware-ci.yml`)가 푸시마다 단위 시험·커버리지, cppcheck, 보드 빌드, SIL 시나리오를 실행합니다(#67).
 
 ## 12. 커밋
 

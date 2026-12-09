@@ -41,7 +41,6 @@ static boolean iohwab_imuValid;			// IMU 값을 한 번이라도 읽었는지
 static Std_ReturnType iohwab_drive_motor(const iohwab_MotorCfgType *cfg, sint8 pct)
 {
 	sint16 value = (cfg->invert == TRUE) ? (sint16)(-pct) : (sint16)pct;
-	uint16 duty;
 	Std_ReturnType ret = E_OK;
 
 	/* 0이면 두 방향 핀을 모두 켜 TB6612 단락 브레이크, 아니면 방향에 따라 한쪽만 켬 */
@@ -51,7 +50,8 @@ static Std_ReturnType iohwab_drive_motor(const iohwab_MotorCfgType *cfg, sint8 p
 		ret |= Pca9685_SetDuty(IOHWAB_PCA9685_ADDR, cfg->in2Ch, PCA9685_PWM_MAX);
 	}
 	else {
-		duty = (uint16)(((uint32)((value > 0) ? value : -value) * PCA9685_PWM_MAX) / IOHWAB_PERCENT_MAX);
+		uint16 duty = (uint16)(((uint32)((value > 0) ? value : -value) * PCA9685_PWM_MAX) / IOHWAB_PERCENT_MAX);
+
 		ret |= Pca9685_SetDuty(IOHWAB_PCA9685_ADDR, cfg->in1Ch, (value > 0) ? PCA9685_PWM_MAX : 0u);
 		ret |= Pca9685_SetDuty(IOHWAB_PCA9685_ADDR, cfg->in2Ch, (value > 0) ? 0u : PCA9685_PWM_MAX);
 		ret |= Pca9685_SetDuty(IOHWAB_PCA9685_ADDR, cfg->pwmCh, duty);
