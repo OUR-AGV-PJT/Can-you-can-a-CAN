@@ -42,6 +42,9 @@ firmware/**/.settings/language.settings.xml
 build/
 cmake-build-*/
 
+# CMake 개인 프리셋 (PC별 툴체인 경로 등, 공용은 CMakePresets.json)
+CMakeUserPresets.json
+
 # ============================================================
 # 단위 테스트·커버리지·정적 분석 (Unity, gcov, cppcheck)
 # ============================================================
