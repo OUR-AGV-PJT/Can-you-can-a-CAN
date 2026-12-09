@@ -19,12 +19,24 @@ set(CMAKE_CXX_COMPILER_ID GNU)
 # arm-none-eabi- must be part of path environment
 set(TOOLCHAIN_PREFIX                arm-none-eabi-)
 
-set(CMAKE_C_COMPILER                ${TOOLCHAIN_PREFIX}gcc)
+# PATH에 없으면 STM32CubeCLT 설치 경로(환경 변수 STM32CLT_PATH, 설치 시 자동 등록)에서 찾음
+find_program(ARM_GCC_PATH arm-none-eabi-gcc
+    HINTS "$ENV{STM32CLT_PATH}/GNU-tools-for-STM32/bin")
+set(TOOLCHAIN_SUFFIX                "")
+if(ARM_GCC_PATH)
+    get_filename_component(ARM_GCC_DIR "${ARM_GCC_PATH}" DIRECTORY)
+    set(TOOLCHAIN_PREFIX            "${ARM_GCC_DIR}/arm-none-eabi-")
+    if(CMAKE_HOST_WIN32)
+        set(TOOLCHAIN_SUFFIX        ".exe")	# 전체 경로로 지정할 때 Windows는 확장자 필요
+    endif()
+endif()
+
+set(CMAKE_C_COMPILER                ${TOOLCHAIN_PREFIX}gcc${TOOLCHAIN_SUFFIX})
 set(CMAKE_ASM_COMPILER              ${CMAKE_C_COMPILER})
-set(CMAKE_CXX_COMPILER              ${TOOLCHAIN_PREFIX}g++)
-set(CMAKE_LINKER                    ${TOOLCHAIN_PREFIX}g++)
-set(CMAKE_OBJCOPY                   ${TOOLCHAIN_PREFIX}objcopy)
-set(CMAKE_SIZE                      ${TOOLCHAIN_PREFIX}size)
+set(CMAKE_CXX_COMPILER              ${TOOLCHAIN_PREFIX}g++${TOOLCHAIN_SUFFIX})
+set(CMAKE_LINKER                    ${TOOLCHAIN_PREFIX}g++${TOOLCHAIN_SUFFIX})
+set(CMAKE_OBJCOPY                   ${TOOLCHAIN_PREFIX}objcopy${TOOLCHAIN_SUFFIX})
+set(CMAKE_SIZE                      ${TOOLCHAIN_PREFIX}size${TOOLCHAIN_SUFFIX})
 
 set(CMAKE_EXECUTABLE_SUFFIX_ASM     ".elf")
 set(CMAKE_EXECUTABLE_SUFFIX_C       ".elf")
