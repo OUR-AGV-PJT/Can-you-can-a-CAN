@@ -4,6 +4,9 @@
 #include "Dem.h"
 #include "IoHwAb.h"
 #include "Os.h"
+#include "Monitor.h"
+#include "SafetyMgr.h"
+#include "DriveCtrl.h"
 
 // rte_faultToDem[f] : Rte 고장 번호 f에 해당하는 Dem 이벤트
 static const Dem_EventIdType rte_faultToDem[] = {
@@ -223,6 +226,26 @@ Std_ReturnType Rte_Write_SensorStatus(const Rte_SensorStatusType *status)
 	}
 	Com_SetSensorStatus(status->frontDistanceMm, status->attitude.rollDeci, status->attitude.pitchDeci);
 	return E_OK;
+}
+
+
+/* ---------- App 실행 ---------- */
+
+/* App 초기화 */
+void Rte_Start(void)
+{
+	Monitor_Init();
+	SafetyMgr_Init();
+	DriveCtrl_Init();
+}
+
+
+/* App 10ms 실행: 순서가 바뀌면 한 주기 늦은 값으로 판단하므로 유지 */
+void Rte_Run10ms(void)
+{
+	Monitor_Run10ms();			// 기울기·충격 판단, SENSOR_STATUS 값
+	SafetyMgr_Run10ms();		// 안전 상태 전이, ESTOP·ECU 상태
+	DriveCtrl_Run10ms();		// 모터 출력 (램프·즉시 정지)
 }
 
 

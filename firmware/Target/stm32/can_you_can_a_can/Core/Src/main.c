@@ -28,6 +28,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "EcuM.h"
+#include "Rte.h"
 #include "Os.h"
 /* USER CODE END Includes */
 
@@ -103,6 +104,7 @@ int main(void)
   if (EcuM_Init() != E_OK) {
     Error_Handler();
   }
+  Rte_Start();
   Os_Start();
   /* USER CODE END 2 */
 

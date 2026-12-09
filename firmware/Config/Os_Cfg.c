@@ -6,9 +6,7 @@
 #include "Dem.h"
 #include "Dcm.h"
 #include "IoHwAb.h"
-#include "SafetyMgr.h"
-#include "DriveCtrl.h"
-#include "Monitor.h"
+#include "Rte.h"
 
 /* 1ms 태스크: CAN 수신 폴링 (PC용, 보드는 인터럽트라 빈 함수) */
 static void Task_1ms(void)
@@ -18,16 +16,14 @@ static void Task_1ms(void)
 
 
 /*
- * 10ms 태스크: 수신 해석 → 센서 측정 → 감시 → 안전 판단 → 모터 출력 → 상태 송신
+ * 10ms 태스크: 수신 해석 → 센서 측정 → App(감시 → 안전 판단 → 모터 출력) → 상태 송신
  * 순서가 바뀌면 한 주기 늦은 값으로 판단하므로 이 순서를 유지
  */
 static void Task_10ms(void)
 {
 	Com_MainFunctionRx();		// CAN 명령·하트비트 해석
 	IoHwAb_MainFunction();		// 초음파 측정 진행, IMU 읽기
-	Monitor_Run10ms();			// 기울기·충격 판단, SENSOR_STATUS 값
-	SafetyMgr_Run10ms();		// 안전 상태 전이, ESTOP·ECU 상태
-	DriveCtrl_Run10ms();		// 모터 출력 (램프·즉시 정지)
+	Rte_Run10ms();				// App 실행 (Os는 App을 직접 모름)
 	Com_MainFunctionTx();		// 상태 메시지 송신
 }
 

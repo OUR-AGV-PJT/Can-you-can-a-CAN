@@ -8,9 +8,6 @@
 #include "Dem.h"
 #include "Dcm.h"
 #include "Os.h"
-#include "SafetyMgr.h"
-#include "DriveCtrl.h"
-#include "Monitor.h"
 
 /* 모든 층 초기화 */
 Std_ReturnType EcuM_Init(void)
@@ -29,10 +26,6 @@ Std_ReturnType EcuM_Init(void)
 	}
 	(void)Uart_Init();
 	Dcm_Init();
-
-	SafetyMgr_Init();
-	DriveCtrl_Init();
-	Monitor_Init();
 
 	Os_Init();
 	return ret;

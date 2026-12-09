@@ -195,6 +195,16 @@ Std_ReturnType Rte_Write_EcuState(Rte_EcuStateType state);
 Std_ReturnType Rte_Write_SensorStatus(const Rte_SensorStatusType *status);
 
 
+/* ---------- App 실행 (App을 부르는 곳은 Rte 하나뿐, BSW는 App을 모름) ---------- */
+
+/* App 초기화: Target(main)이 EcuM_Init 다음에 호출 */
+void Rte_Start(void);
+
+
+/* App 10ms 실행: Os 10ms 태스크가 호출, 순서는 감시 → 안전 판단 → 출력 */
+void Rte_Run10ms(void);
+
+
 /* ---------- 서비스 호출 ---------- */
 
 /* 고장 발생·해제 보고 (→ Dem) */

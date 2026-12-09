@@ -85,6 +85,7 @@ int main(void)
 	if (EcuM_Init() != E_OK) {
 		return 1;
 	}
+	Rte_Start();
 
 	lastPrintMs = Gpt_GetTickMs();
 	while (sim_running != 0) {

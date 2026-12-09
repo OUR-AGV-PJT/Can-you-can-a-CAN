@@ -63,15 +63,16 @@ firmware/
 
 | 호출하는 층 | 호출할 수 있는 층 | 금지 |
 |---|---|---|
-| `Target` (main.c) | 모든 층의 `_Init()`, `Os_Start()` | 기능 로직 작성 |
+| `Target` (main.c) | `EcuM_Init()`, `Rte_Start()`, `Os_Start()` | 기능 로직 작성 |
 | `App` | `Rte` | `Bsw`, `Mcal`, HAL 직접 호출 |
-| `Rte` | `Bsw` | `Mcal`, HAL, 판단 로직 |
+| `Rte` | `Bsw`, App의 `_Init`·주기 함수(`Rte_Start`, `Rte_Run<주기>` 안에서만) | `Mcal`, HAL, 판단 로직 |
 | `Bsw` | 같은 `Bsw`의 다른 모듈, `Mcal` | `App`, `Rte` 호출, HAL 직접 호출 |
 | `Mcal/stm32` | STM32 HAL | 위층 호출 (콜백 제외) |
-| `Os` (스케줄러) | 등록된 주기 함수 (`App`·`Bsw`의 `MainFunction`) | — |
+| `Os` (스케줄러) | 태스크 표에 등록된 `Bsw`의 `MainFunction`과 `Rte_Run<주기>` | `App` 직접 호출 |
 
 - 아래층은 위층을 부르지 않습니다. 아래에서 위로 알려야 할 때(수신, 완료)는 **콜백**을 씁니다(3.2).
 - 층을 건너뛰지 않습니다. App이 `Com_…`이나 `Can_…`을 직접 부르지 않습니다.
+- App과 BSW는 서로 모릅니다. App을 부르는 곳은 `Rte` 하나뿐이고(AUTOSAR에서 Rte가 Runnable을 실행하는 방식), BSW·Config 파일은 App 헤더를 포함하지 않습니다.
 
 ### 3.2 콜백 규칙
 
