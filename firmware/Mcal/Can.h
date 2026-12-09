@@ -13,7 +13,7 @@
 
 #include "Std_Types.h"
 
-#define CAN_MAX_DLC		(8u)		// 고전 CAN 최대 데이터 길이 (byte)
+#define CAN_DATA_LENGTH_MAX		(8u)		// 고전 CAN 최대 데이터 길이 (byte)
 #define CAN_STD_ID_MAX	(0x7FFu)	// 11-bit 표준 ID 최댓값
 
 /* 11-bit 표준 CAN ID */
@@ -22,7 +22,7 @@ typedef uint16 Can_IdType;
 /* 송신할 프레임 한 개 */
 typedef struct {
 	Can_IdType		id;			// 표준 ID (0x000 ~ 0x7FF)
-	uint8			length;		// 데이터 길이 (0 ~ CAN_MAX_DLC)
+	uint8			length;		// 데이터 길이 (0 ~ CAN_DATA_LENGTH_MAX)
 	const uint8		*sdu;		// 데이터 시작 주소 (length 바이트)
 } Can_PduType;
 

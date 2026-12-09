@@ -36,6 +36,12 @@
 				"FW_TARGET": "host",
 				"CMAKE_BUILD_TYPE": "Debug"
 			}
+		},
+		{
+			"name": "sil",
+			"displayName": "SIL (Linux·WSL, ecu_sim + 단위 테스트)",
+			"inherits": "host",
+			"binaryDir": "${sourceDir}/build/${presetName}"
 		}
 	],
 	"buildPresets": [
@@ -50,12 +56,23 @@
 		{
 			"name": "host",
 			"configurePreset": "host"
+		},
+		{
+			"name": "sil",
+			"configurePreset": "sil"
 		}
 	],
 	"testPresets": [
 		{
 			"name": "host",
 			"configurePreset": "host",
+			"output": {
+				"outputOnFailure": true
+			}
+		},
+		{
+			"name": "sil",
+			"configurePreset": "sil",
 			"output": {
 				"outputOnFailure": true
 			}

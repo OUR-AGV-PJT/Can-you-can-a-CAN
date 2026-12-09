@@ -16,7 +16,7 @@
 typedef struct {
 	Can_IdType	id;
 	uint8		length;
-	uint8		data[CAN_MAX_DLC];
+	uint8		data[CAN_DATA_LENGTH_MAX];
 } com_RxFrameType;
 
 /* 수신 메시지 한 종류의 상태 */
@@ -251,8 +251,8 @@ void Com_RxIndication(Can_IdType id, const uint8 *data, uint8 length)
 		com_rxOverflowCount++;
 		return;
 	}
-	if (length > CAN_MAX_DLC) {
-		length = CAN_MAX_DLC;
+	if (length > CAN_DATA_LENGTH_MAX) {
+		length = CAN_DATA_LENGTH_MAX;
 	}
 	com_rxQueue[head].id = id;
 	com_rxQueue[head].length = length;
@@ -279,7 +279,7 @@ void Com_MainFunctionRx(void)
 /* 주기가 된 상태 메시지 송신 */
 void Com_MainFunctionTx(void)
 {
-	uint8 buf[CAN_MAX_DLC];
+	uint8 buf[CAN_DATA_LENGTH_MAX];
 
 	if (com_tx_is_due(&com_txEstopSched) == TRUE) {
 		com_txEstop.estop_counter = com_txEstopSched.counter;

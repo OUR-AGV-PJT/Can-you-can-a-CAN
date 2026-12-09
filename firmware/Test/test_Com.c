@@ -11,7 +11,7 @@ static uint32 fake_nowMs;		// 가짜 시계
 
 // fake_txId[i], fake_txData[i] : i번째로 송신된 프레임의 ID와 데이터
 static Can_IdType fake_txId[FAKE_TX_MAX];
-static uint8 fake_txData[FAKE_TX_MAX][CAN_MAX_DLC];
+static uint8 fake_txData[FAKE_TX_MAX][CAN_DATA_LENGTH_MAX];
 
 static uint32 fake_txCount;		// 송신된 프레임 수
 
@@ -43,7 +43,7 @@ Std_ReturnType Can_Write(const Can_PduType *pdu)
 static void feed_drive_cmd(sint8 speed, sint8 steering, uint8 mode, uint8 counter)
 {
 	struct control_drive_cmd_t msg = { speed, steering, mode, counter };
-	uint8 buf[CAN_MAX_DLC];
+	uint8 buf[CAN_DATA_LENGTH_MAX];
 
 	(void)control_drive_cmd_pack(buf, &msg, sizeof(buf));
 	Com_RxIndication(CONTROL_DRIVE_CMD_FRAME_ID, buf, CONTROL_DRIVE_CMD_LENGTH);
@@ -54,7 +54,7 @@ static void feed_drive_cmd(sint8 speed, sint8 steering, uint8 mode, uint8 counte
 static void feed_heartbeat(uint8 counter, uint8 state)
 {
 	struct control_jetson_heartbeat_t msg = { counter, state };
-	uint8 buf[CAN_MAX_DLC];
+	uint8 buf[CAN_DATA_LENGTH_MAX];
 
 	(void)control_jetson_heartbeat_pack(buf, &msg, sizeof(buf));
 	Com_RxIndication(CONTROL_JETSON_HEARTBEAT_FRAME_ID, buf, CONTROL_JETSON_HEARTBEAT_LENGTH);

@@ -49,7 +49,7 @@ Std_ReturnType Can_Write(const Can_PduType *pdu)
 	CAN_TxHeaderTypeDef header = { 0 };
 	uint32_t mailbox;
 
-	if ((pdu == NULL_PTR) || (pdu->length > CAN_MAX_DLC) || (pdu->id > CAN_STD_ID_MAX)) {
+	if ((pdu == NULL_PTR) || (pdu->length > CAN_DATA_LENGTH_MAX) || (pdu->id > CAN_STD_ID_MAX)) {
 		return E_NOT_OK;
 	}
 	if (HAL_CAN_GetTxMailboxesFreeLevel(&hcan) == 0u) {
@@ -82,7 +82,7 @@ boolean Can_IsBusOff(void)
 void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *canHandle)
 {
 	CAN_RxHeaderTypeDef header;
-	uint8 data[CAN_MAX_DLC];
+	uint8 data[CAN_DATA_LENGTH_MAX];
 
 	while (HAL_CAN_GetRxFifoFillLevel(canHandle, CAN_RX_FIFO0) > 0u) {
 		if (HAL_CAN_GetRxMessage(canHandle, CAN_RX_FIFO0, &header, data) != HAL_OK) {
