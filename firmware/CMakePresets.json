@@ -1,0 +1,41 @@
+{
+	"version": 3,
+	"configurePresets": [
+		{
+			"name": "stm32",
+			"hidden": true,
+			"generator": "Ninja",
+			"binaryDir": "${sourceDir}/build/${presetName}",
+			"toolchainFile": "${sourceDir}/Target/stm32/can_you_can_a_can/cmake/gcc-arm-none-eabi.cmake",
+			"cacheVariables": {
+				"FW_TARGET": "stm32"
+			}
+		},
+		{
+			"name": "stm32-debug",
+			"displayName": "STM32 Debug",
+			"inherits": "stm32",
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "Debug"
+			}
+		},
+		{
+			"name": "stm32-release",
+			"displayName": "STM32 Release",
+			"inherits": "stm32",
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "Release"
+			}
+		}
+	],
+	"buildPresets": [
+		{
+			"name": "stm32-debug",
+			"configurePreset": "stm32-debug"
+		},
+		{
+			"name": "stm32-release",
+			"configurePreset": "stm32-release"
+		}
+	]
+}

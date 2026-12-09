@@ -1,0 +1,65 @@
+# 펌웨어 전체 빌드 (FIRMWARE-RULES.md 2절)
+#   FW_TARGET=stm32 : 보드용 agv_ecu.elf (Mcal/stm32 + Target/stm32)
+#   FW_TARGET=host  : PC용 ecu_sim (Mcal/host + Target/host) — #33에서 추가 예정
+cmake_minimum_required(VERSION 3.22)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+if(NOT CMAKE_BUILD_TYPE)
+	set(CMAKE_BUILD_TYPE "Debug")
+endif()
+
+set(FW_TARGET "stm32" CACHE STRING "빌드 대상 (stm32, host)")
+set_property(CACHE FW_TARGET PROPERTY STRINGS stm32 host)
+
+# 모든 빌드가 함께 쓰는 층 (Common, App, Rte, Bsw, Config)
+set(FW_SHARED_DIRS Common App Rte Bsw Config)
+
+# 헤더 폴더 목록 (Bsw/Com/gen 처럼 하위 폴더 포함)
+set(FW_INCLUDE_DIRS ${CMAKE_CURRENT_LIST_DIR}/Mcal)
+foreach(dir ${FW_SHARED_DIRS})
+	file(GLOB_RECURSE headers CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/${dir}/*.h)
+	foreach(h ${headers})
+		get_filename_component(hdir ${h} DIRECTORY)
+		list(APPEND FW_INCLUDE_DIRS ${hdir})
+	endforeach()
+endforeach()
+list(REMOVE_DUPLICATES FW_INCLUDE_DIRS)
+
+# 공통 소스·헤더 (헤더도 넣어야 IDE가 대상 파일로 인식)
+set(FW_SHARED_FILES)
+foreach(dir ${FW_SHARED_DIRS})
+	file(GLOB_RECURSE files CONFIGURE_DEPENDS
+		${CMAKE_CURRENT_LIST_DIR}/${dir}/*.c
+		${CMAKE_CURRENT_LIST_DIR}/${dir}/*.h)
+	list(APPEND FW_SHARED_FILES ${files})
+endforeach()
+file(GLOB FW_MCAL_HEADERS CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/Mcal/*.h)
+list(APPEND FW_SHARED_FILES ${FW_MCAL_HEADERS})
+
+if(FW_TARGET STREQUAL "stm32")
+	# CubeMX 생성 CMake가 ${CMAKE_PROJECT_NAME}을 실행 파일 이름으로 씀
+	set(CMAKE_PROJECT_NAME agv_ecu)
+	project(${CMAKE_PROJECT_NAME} C ASM)
+
+	add_executable(${CMAKE_PROJECT_NAME})
+
+	# CubeMX 생성물 (main.c, HAL, 시작 코드)
+	add_subdirectory(Target/stm32/can_you_can_a_can/cmake/stm32cubemx)
+
+	file(GLOB_RECURSE FW_MCAL_STM32_SRC CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/Mcal/stm32/*.c)
+	target_sources(${CMAKE_PROJECT_NAME} PRIVATE ${FW_SHARED_FILES} ${FW_MCAL_STM32_SRC})
+	target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${FW_INCLUDE_DIRS})
+
+	list(REMOVE_ITEM CMAKE_C_IMPLICIT_LINK_LIBRARIES ob)
+	target_link_libraries(${CMAKE_PROJECT_NAME} stm32cubemx)
+
+elseif(FW_TARGET STREQUAL "host")
+	message(FATAL_ERROR "host 빌드는 #33에서 추가 예정입니다.")
+
+else()
+	message(FATAL_ERROR "FW_TARGET은 stm32 또는 host만 가능합니다: ${FW_TARGET}")
+endif()

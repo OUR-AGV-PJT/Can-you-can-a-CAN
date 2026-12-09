@@ -43,7 +43,7 @@ firmware/
 │   ├── stm32/              # 보드용 MCAL: 안에서 HAL 호출
 │   └── host/               # PC용 MCAL: SocketCAN, 모의 I2C·센서·플래시
 ├── Target/
-│   ├── stm32/              # agv_ecu.ioc, Core/(main.c 등), Drivers/(HAL) — CubeMX 생성
+│   ├── stm32/              # can_you_can_a_can/: .ioc, Core/(main.c 등), Drivers/(HAL) — CubeMX 생성
 │   └── host/               # PC용 main.c (SIL 실행 시작점)
 ├── Config/                 # 모듈 설정 헤더 (*_Cfg.h)
 └── Test/                   # Unity 단위 테스트
@@ -85,7 +85,7 @@ firmware/
 | `App/` | `Rte.h`, `Std_Types.h`, 자기 모듈 헤더 |
 | `Rte/` | `Bsw` 모듈 헤더, `Std_Types.h` |
 | `Bsw/` | 다른 `Bsw` 모듈 헤더, `Mcal` 헤더, `Config/*_Cfg.h`, `Std_Types.h` |
-| `Mcal/stm32/` | `stm32f1xx_hal.h`, CubeMX 생성 헤더(`can.h`, `i2c.h` 등), `*_Cbk.h`, `Std_Types.h` |
+| `Mcal/stm32/` | `stm32f1xx_hal.h`, `main.h`(CubeMX), `*_Cbk.h`, `Std_Types.h` |
 | `Mcal/host/` | 표준 C·POSIX·SocketCAN 헤더, `*_Cbk.h`, `Std_Types.h` |
 
 - `stm32f1xx_hal.h`를 포함하는 파일은 `Mcal/stm32/`와 `Target/stm32/`에만 있어야 합니다. 리뷰와 CI에서 이를 검사합니다.
@@ -111,7 +111,7 @@ AUTOSAR 방식대로 **모듈 이름을 접두어**로 붙입니다.
 | 열거값 | 대문자 모듈 접두어 | `DEM_EVENT_HB_TIMEOUT` |
 
 - 다른 파일에 공개하지 않는 함수와 변수는 반드시 `static`으로 선언합니다.
-- CubeMX와 HAL이 만든 이름(`hcan1`, `MX_CAN1_Init`)은 그대로 둡니다. `Mcal/stm32/` 밖에서는 이 이름을 쓰지 않습니다.
+- CubeMX와 HAL이 만든 이름(`hcan`, `MX_CAN_Init`)은 그대로 둡니다. `Mcal/stm32/` 밖에서는 이 이름을 쓰지 않습니다.
 
 ## 5. 공통 타입
 
@@ -187,8 +187,12 @@ typedef uint8 Std_ReturnType;
 
 - `.ioc`와 CubeMX 생성물은 `Target/stm32/`에만 둡니다.
 - CubeMX 생성 옵션
-  - Project Manager → Code Generator → "Generate peripheral initialization as a pair of '.c/.h' files per peripheral"을 켭니다.
-  - Toolchain은 CMake(또는 STM32CubeIDE)로 하고, 팀이 같은 값을 씁니다.
+  - Project Manager → Code Generator → "Generate peripheral initialization as a pair of '.c/.h' files per peripheral"은 **끕니다**.
+    - 켜면 CubeMX가 `can.h`, `i2c.h`를 만듭니다. Windows는 파일 이름의 대소문자를 구분하지 않아 `Mcal/Can.h`, `Mcal/I2c.h`와 충돌합니다.
+    - 주변장치 초기화와 핸들(`hcan`, `hi2c1`)은 `main.c`에 생기고, `Mcal/stm32/`에서 `extern`으로 선언해 씁니다.
+  - Toolchain은 CMake로 하고, 팀이 같은 값을 씁니다.
+- 빌드와 IDE는 `firmware/CMakeLists.txt`를 기준으로 합니다(CLion에서 `firmware/` 폴더를 엽니다).
+  - 프리셋 `stm32-debug`, `stm32-release`가 CubeMX 생성 CMake(`cmake/stm32cubemx`)를 포함해 `agv_ecu.elf`를 만듭니다.
 - 생성 파일은 `USER CODE BEGIN` ~ `USER CODE END` 사이만 고칩니다. 다른 곳을 고치면 다시 생성할 때 사라집니다.
 - `main.c`의 `USER CODE` 구역에는 `Mcal_Init()`, `Bsw_Init()`, `App_Init()`, `Os_Start()` 호출만 둡니다. 기능 코드는 넣지 않습니다.
 - HAL 콜백(`HAL_CAN_RxFifo0MsgPendingCallback` 등)은 `Mcal/stm32/`의 해당 모듈 파일에 구현합니다.
