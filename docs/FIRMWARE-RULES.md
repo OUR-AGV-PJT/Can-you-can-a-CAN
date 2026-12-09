@@ -1,6 +1,6 @@
 # STM32 펌웨어 개발 규칙
 
-STM32(NUCLEO-F446RE) 펌웨어를 AUTOSAR식 계층으로 나눠 개발하기 위한 규칙입니다. STM32 HAL과 CubeMX 생성 코드를 그대로 쓰면서, 기능 코드(App)를 하드웨어와 분리해 PC(SIL)와 보드에서 같은 코드로 동작하게 하는 것이 목적입니다.
+STM32(NUCLEO-F103RB) 펌웨어를 AUTOSAR식 계층으로 나눠 개발하기 위한 규칙입니다. STM32 HAL과 CubeMX 생성 코드를 그대로 쓰면서, 기능 코드(App)를 하드웨어와 분리해 PC(SIL)와 보드에서 같은 코드로 동작하게 하는 것이 목적입니다.
 
 - 적용 범위: `firmware/` 전체
 - 참고 문서: AUTOSAR Layered Software Architecture, AUTOSAR SWS(Can Driver, COM, DEM, NVRAM Manager), MISRA C:2012, ST UM1725(HAL), ST UM1718(CubeMX)
@@ -85,10 +85,10 @@ firmware/
 | `App/` | `Rte.h`, `Std_Types.h`, 자기 모듈 헤더 |
 | `Rte/` | `Bsw` 모듈 헤더, `Std_Types.h` |
 | `Bsw/` | 다른 `Bsw` 모듈 헤더, `Mcal` 헤더, `Config/*_Cfg.h`, `Std_Types.h` |
-| `Mcal/stm32/` | `stm32f4xx_hal.h`, CubeMX 생성 헤더(`can.h`, `i2c.h` 등), `*_Cbk.h`, `Std_Types.h` |
+| `Mcal/stm32/` | `stm32f1xx_hal.h`, CubeMX 생성 헤더(`can.h`, `i2c.h` 등), `*_Cbk.h`, `Std_Types.h` |
 | `Mcal/host/` | 표준 C·POSIX·SocketCAN 헤더, `*_Cbk.h`, `Std_Types.h` |
 
-- `stm32f4xx_hal.h`를 포함하는 파일은 `Mcal/stm32/`와 `Target/stm32/`에만 있어야 합니다. 리뷰와 CI에서 이를 검사합니다.
+- `stm32f1xx_hal.h`를 포함하는 파일은 `Mcal/stm32/`와 `Target/stm32/`에만 있어야 합니다. 리뷰와 CI에서 이를 검사합니다.
 - `Mcal/stm32/`와 `Mcal/host/`의 같은 모듈은 **같은 헤더 하나**(`Mcal/<모듈>.h`)를 공유합니다. 함수 선언이 두 벌이 되지 않게 합니다.
 
 ## 4. 이름 규칙
@@ -146,7 +146,7 @@ typedef uint8 Std_ReturnType;
 | 모듈 | 공개 함수 | 보드용 내부 | PC용 내부 |
 |---|---|---|---|
 | `Can` | `Can_Init`, `Can_Write` / 콜백 `Com_RxIndication` | bxCAN HAL, 수신 인터럽트 | SocketCAN `vcan0` |
-| `I2c` | `I2c_Write`, `I2c_Read` | I2C3 HAL | 쓴 값 기록, 정해 둔 값 반환 |
+| `I2c` | `I2c_Write`, `I2c_Read` | I2C1 HAL | 쓴 값 기록, 정해 둔 값 반환 |
 | `Icu` | `Icu_GetDistanceMm` | TIM 입력 캡처 | 시험 스크립트가 넣은 값 |
 | `Uart` | `Uart_Write`, `Uart_Read` | USART1 HAL (HM-10) | 가상 시리얼(pty) |
 | `Fls` | `Fls_Erase`, `Fls_Write`, `Fls_Read` | 내부 플래시 HAL | PC 파일 |

@@ -78,7 +78,7 @@ NS_ :
 BS_:
 
 // [BU_] 버스에 연결된 노드(ECU) 목록입니다.
-//   STM32  : 구동·안전 ECU (NUCLEO-F446RE)
+//   STM32  : 구동·안전 ECU (NUCLEO-F103RB)
 //   JETSON : 중앙 컴퓨터 (Jetson Nano)
 BU_: STM32 JETSON
 
@@ -219,7 +219,7 @@ BO_ 1024 LOG_DATA: 8 STM32
 // 도구 호환을 위해 영문으로 씁니다. (위의 "//" 설명은 사람만 읽음)
 // ============================================================================
 CM_ "Chassis control bus between JETSON (central computer) and STM32 (drive and safety ECU). Classical CAN 2.0A, 11-bit IDs, 500 kbit/s, Intel byte order.";
-CM_ BU_ STM32 "Drive and safety ECU (NUCLEO-F446RE). Motor control, emergency stop, heartbeat watch, diagnostics.";
+CM_ BU_ STM32 "Drive and safety ECU (NUCLEO-F103RB). Motor control, emergency stop, heartbeat watch, diagnostics.";
 CM_ BU_ JETSON "Central computer (Jetson Nano). Perception, driving decision, logging.";
 CM_ BO_ 16 "Emergency stop state. Sent on change and every 10 ms while active.";
 CM_ SG_ 16 EstopCause "Reason of the latest emergency stop.";

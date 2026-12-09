@@ -98,7 +98,7 @@ SG_ Roll : 16|16@1- (0.1,0) [-180|180] "deg" JETSON
 | 노드 | 실물 | 역할 (DBC 주석 기준) |
 |---|---|---|
 | `JETSON` | Jetson Nano + USB-CAN 어댑터 | 인지, 주행 판단, 로그 저장. 하트비트·주행 명령·정지 요청 송신 |
-| `STM32` | NUCLEO-F446RE + SN65HVD230 | 모터 제어, 비상정지, 하트비트 감시, 진단. 상태·로그 송신 |
+| `STM32` | NUCLEO-F103RB + SN65HVD230 | 모터 제어, 비상정지, 하트비트 감시, 진단. 상태·로그 송신 |
 
 ```mermaid
 flowchart LR
