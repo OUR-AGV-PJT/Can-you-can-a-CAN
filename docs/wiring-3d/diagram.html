@@ -28,7 +28,7 @@ pic([780, 460, 345, 150], 2490, 965, 1);
 pic([20, 780, 355, 185], 30, 455, 0.75); pic([20, 780, 355, 185], 30, 680, 0.75);
 pic([424, 728, 312, 272], 30, 910, 0.8);
 title('Jetson Nano', 222, 50); title('USB2CAN (120Ω 점퍼 ON)', 805, 70); title('CAN 트랜시버 SN65HVD230', 2030, 65);
-title('STM32 NUCLEO-F446RE (JP5 = U5V, JP1 제거)', 1665, 1055, 26); title('IMU MPU6050', 2595, 405); title('초음파 HC-SR04', 2655, 672); title('블루투스 HM-10', 2665, 955);
+title('STM32 NUCLEO-F103RB (JP5 = U5V, JP1 제거)', 1665, 1055, 26); title('IMU MPU6050', 2595, 405); title('초음파 HC-SR04', 2655, 672); title('블루투스 HM-10', 2665, 955);
 title('왼쪽 모터 (AGV)', 225, 448, 22); title('오른쪽 모터 (AGV)', 160, 670); title('AGV 내장 배터리 (기존 배선)', 185, 900, 22); title('JETANK 확장보드 (AGV 내장, 점선은 기존 기판 회로)', 720, 410, 22);
  title('브레드보드 전원 레일', 640, 1180, 20);
 
@@ -45,7 +45,7 @@ pins('JETSON', ['USB-A 1', 'USB-A 2'], 400, 130, 62, 'R');
 pins('USB2CAN', ['USB'], 635, 185, 0, 'L'); pins('USB2CAN', ['DB9-7 CANH', 'DB9-2 CANL', 'DB9-3 GND'], 972, 130, 50, 'R');
 pins('CANX', ['CANH', 'CANL'], 1870, 130, 50, 'L'); pins('CANX', ['3.3V', 'GND', 'CTX', 'CRX'], 2188, 105, 36, 'R');
 pins('NUCLEO', ['3V3 (CN6-4)', '5V (CN6-5)', 'GND (CN6-6)'], 1462, 562, 46, 'L'); pins('NUCLEO', ['USB (CN1)'], 1612, 388, 0, 'R');
-pins('NUCLEO', ['PC9 (CN10-1)', 'D15 PB8', 'D14 PB9', 'D9 PC7', 'D8 PA9', 'D7 PA8', 'D6 PB10', 'D5 PB4', 'D2 PA10'], 1870, 470, 58, 'R');
+pins('NUCLEO', ['PB7 (CN7-21)', 'D15 PB8', 'D14 PB9', 'D9 PC7', 'D8 PA9', 'D10 PB6', 'D6 PB10', 'D5 PB4', 'D2 PA10'], 1870, 470, 58, 'R');
 pins('MPU', ['VCC', 'GND', 'SCL', 'SDA'], 2485, 438, 44, 'L'); pins('SONAR', ['VCC', 'TRIG', 'ECHO', 'GND'], 2485, 740, 44, 'L'); pins('HM10', ['VCC', 'GND', 'TXD', 'RXD'], 2485, 980, 40, 'L');
 pins('P2', ['SDA', 'SCL', 'GND', '3V3'], 1006, 560, 48, 'R');
 pins('ML', ['1', '2'], 298, 488, 56, 'R'); pins('MR', ['1', '2'], 298, 713, 56, 'R');
@@ -63,14 +63,14 @@ const lane = (f, t, x) => [a(f), T(f, x), T(t, x), a(t)];
 const R = {
   'JETSON.USB-A 1>USB2CAN.USB': () => [a('JETSON.USB-A 1'), T('JETSON.USB-A 1', 540), T('USB2CAN.USB', 540), a('USB2CAN.USB')],
   'JETSON.USB-A 2>NUCLEO.USB (CN1)': () => [a('JETSON.USB-A 2'), T('JETSON.USB-A 2', 520), [520, 302], [1760, 302], [1760, 388], a('NUCLEO.USB (CN1)')],
-  'JETSON.P2 SDA>NUCLEO.PC9 (CN10-1)': 'manual', 'JETSON.P2 SCL>NUCLEO.D7 PA8': 'manual', 'JETSON.H2-1>ML.1': 'manual', 'JETSON.H2-2>ML.2': 'manual', 'JETSON.H3-1>MR.1': 'manual', 'JETSON.H3-2>MR.2': 'manual', 'BAT.+>JETSON.BAT+': 'manual', 'BAT.->JETSON.BAT-': 'manual',
+  'JETSON.P2 SDA>NUCLEO.PB7 (CN7-21)': 'manual', 'JETSON.P2 SCL>NUCLEO.D10 PB6': 'manual', 'JETSON.H2-1>ML.1': 'manual', 'JETSON.H2-2>ML.2': 'manual', 'JETSON.H3-1>MR.1': 'manual', 'JETSON.H3-2>MR.2': 'manual', 'BAT.+>JETSON.BAT+': 'manual', 'BAT.->JETSON.BAT-': 'manual',
   'USB2CAN.DB9-7 CANH>CANX.CANH': 'twist', 'USB2CAN.DB9-2 CANL>CANX.CANL': 'twist', 'HM10.VCC>PC.BLE': 'wireless',
   'USB2CAN.DB9-3 GND>RAIL.GND-1': () => bus('USB2CAN.DB9-3 GND', 1105, 'GND'),
   'CANX.CANH>RT.A': () => [[1770, 130], [1770, 142]], 'CANX.CANL>RT.B': () => [[1770, 180], [1770, 168]],
   'CANX.CRX>NUCLEO.D15 PB8': () => lane('CANX.CRX', 'NUCLEO.D15 PB8', 2285), 'CANX.CTX>NUCLEO.D14 PB9': () => lane('CANX.CTX', 'NUCLEO.D14 PB9', 2303),
   'CANX.3.3V>RAIL.3V3-2': () => bus('CANX.3.3V', 2339, '3V3'), 'CANX.GND>RAIL.GND-2': () => bus('CANX.GND', 2321, 'GND'),
   'MPU.VCC>RAIL.3V3-3': () => bus('MPU.VCC', 2357, '3V3'), 'MPU.GND>RAIL.GND-3': () => bus('MPU.GND', 2375, 'GND'),
-  'MPU.SCL>NUCLEO.D7 PA8': () => lane('NUCLEO.D7 PA8', 'MPU.SCL', 2267), 'MPU.SDA>NUCLEO.PC9 (CN10-1)': () => lane('NUCLEO.PC9 (CN10-1)', 'MPU.SDA', 2249),
+  'MPU.SCL>NUCLEO.D10 PB6': () => lane('NUCLEO.D10 PB6', 'MPU.SCL', 2267), 'MPU.SDA>NUCLEO.PB7 (CN7-21)': () => lane('NUCLEO.PB7 (CN7-21)', 'MPU.SDA', 2249),
   'SONAR.VCC>RAIL.5V-2': () => bus('SONAR.VCC', 2393, '5V'), 'SONAR.GND>RAIL.GND-4': () => bus('SONAR.GND', 2231, 'GND'),
   'SONAR.TRIG>NUCLEO.D5 PB4': () => lane('NUCLEO.D5 PB4', 'SONAR.TRIG', 2195), 'SONAR.ECHO>NUCLEO.D9 PC7': () => lane('NUCLEO.D9 PC7', 'SONAR.ECHO', 2213),
   'HM10.VCC>RAIL.5V-3': () => bus('HM10.VCC', 2177, '5V'), 'HM10.GND>RAIL.GND-5': () => bus('HM10.GND', 2159, 'GND'),
@@ -113,9 +113,9 @@ for (const x of wires) {
   else if (typeof r === 'function') draw(r(), hex(x.color), x.thick ? 7 : 4.5);
 }
 // 내장 드라이버 제어용 I2C 선
-draw([a('P2.SDA'), [1215, 560], [1215, 1090], [2085, 1090], [2085, A['NUCLEO.PC9 (CN10-1)'].y]], '#2674d9', 6);
-draw([a('P2.SCL'), [1190, 608], [1190, 1115], [2060, 1115], [2060, A['NUCLEO.D7 PA8'].y]], '#0c9aa8', 6);
-dot(2085, A['NUCLEO.PC9 (CN10-1)'].y, '#2674d9'); dot(2060, A['NUCLEO.D7 PA8'].y, '#0c9aa8');
+draw([a('P2.SDA'), [1215, 560], [1215, 1090], [2085, 1090], [2085, A['NUCLEO.PB7 (CN7-21)'].y]], '#2674d9', 6);
+draw([a('P2.SCL'), [1190, 608], [1190, 1115], [2060, 1115], [2060, A['NUCLEO.D10 PB6'].y]], '#0c9aa8', 6);
+dot(2085, A['NUCLEO.PB7 (CN7-21)'].y, '#2674d9'); dot(2060, A['NUCLEO.D10 PB6'].y, '#0c9aa8');
 for (const k of ['P2.GND', 'P2.3V3']) el('path', { d: `M${A[k].x + 12},${A[k].y - 12} l24,24 m0,-24 l-24,24`, stroke: '#d32f2f', 'stroke-width': 6 });
 el('text', { x: A['P2.3V3'].x + 5, y: A['P2.3V3'].y + 45, 'font-size': 20, 'font-weight': 700, fill: '#d32f2f', stroke: '#fff', 'stroke-width': 7, 'paint-order': 'stroke' }, 'GND·3V3 연결 안 함');
 title('SDA', 1620, 1084, 18); title('SCL', 1620, 1137, 18);
