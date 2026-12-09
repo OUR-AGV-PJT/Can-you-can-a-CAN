@@ -205,9 +205,12 @@ typedef uint8 Std_ReturnType;
 - CAN 메시지 정의의 기준은 `can/control.dbc` 하나입니다.
 - STM32용 C 코드는 아래 명령으로 생성하고 `Bsw/Com/gen/`에 둡니다. 생성 파일은 직접 고치지 않습니다.
   ```
-  python -m cantools generate_c_source can/control.dbc -o firmware/Bsw/Com/gen
+  python -m cantools generate_c_source can/control.dbc --no-floating-point-numbers -o firmware/Bsw/Com/gen
   ```
+  - `--no-floating-point-numbers`: F103에는 FPU가 없어 신호를 원시 정수로 다룹니다(예: Roll 0.1deg → 원시값 그대로 `sint16`).
+  - `--node`는 쓰지 않습니다. 단위 테스트가 STM32 수신 메시지도 포장해야 하기 때문입니다. 쓰지 않는 함수는 보드 빌드에서 링커가 지웁니다.
 - DBC를 바꾸면 DBC, 생성 코드, `docs/DBC.md`를 같은 커밋에 넣고, Jetson 담당자에게 알립니다.
+- DBC를 바꾸면 `python firmware/Test/gen_codec_vectors.py`로 시험 벡터도 다시 만들고, `ctest --preset host`로 C 코드와 Python 결과가 같은지 확인합니다.
 
 ## 9. 인터럽트와 타이밍
 

@@ -20,3 +20,5 @@ function(fw_add_test name)
 endfunction()
 
 fw_add_test(test_Os ${FW_ROOT}/Bsw/Os/Os.c)
+fw_add_test(test_Com ${FW_ROOT}/Bsw/Com/Com.c ${FW_ROOT}/Bsw/Com/gen/control.c)
+fw_add_test(test_codec ${FW_ROOT}/Bsw/Com/gen/control.c)

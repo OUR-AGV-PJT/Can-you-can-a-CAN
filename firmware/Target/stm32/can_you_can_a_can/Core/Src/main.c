@@ -22,6 +22,8 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "Gpt.h"
+#include "Can.h"
+#include "Com.h"
 #include "Os.h"
 /* USER CODE END Includes */
 
@@ -101,6 +103,10 @@ int main(void)
   /* USER CODE BEGIN 2 */
   /* 우리 계층 초기화 후 스케줄러 시작 (돌아오지 않음) */
   Gpt_Init();
+  if (Can_Init() != E_OK) {
+    Error_Handler();
+  }
+  Com_Init();
   Os_Init();
   Os_Start();
   /* USER CODE END 2 */

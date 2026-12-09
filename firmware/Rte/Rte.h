@@ -80,6 +80,12 @@ typedef struct {
 	sint16				pitchDeci;		// 피치 (0.1 deg)
 } Rte_AttitudeType;
 
+/* 센서 상태 (Monitor가 내보냄) */
+typedef struct {
+	uint16				frontDistanceMm;	// 전방 거리 (mm)
+	Rte_AttitudeType	attitude;			// 롤·피치
+} Rte_SensorStatusType;
+
 /* ---------- 읽기: Jetson → STM32 (E_NOT_OK: 아직 받은 값 없음) ---------- */
 
 /* 최근 주행 명령 */
@@ -126,6 +132,10 @@ Std_ReturnType Rte_Write_MotorOutput(const Rte_MotorOutputType *output);
 
 /* ECU 상태 (SafetyMgr → CAN) */
 Std_ReturnType Rte_Write_EcuState(Rte_EcuStateType state);
+
+
+/* 센서 상태 (Monitor → CAN) */
+Std_ReturnType Rte_Write_SensorStatus(const Rte_SensorStatusType *status);
 
 
 /* ---------- 서비스 호출 ---------- */

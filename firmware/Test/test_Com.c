@@ -1,0 +1,227 @@
+/* Com 단위 시험: 가짜 Can·가짜 시계로 수신 해석, 범위 처리, 카운터, 주기 송신 확인 */
+#include "unity.h"
+#include "Com.h"
+#include "Com_Cbk.h"
+#include "Can.h"
+#include "control.h"
+
+#define FAKE_TX_MAX		(64u)	// 기록할 송신 프레임 수
+
+static uint32 fake_nowMs;		// 가짜 시계
+
+// fake_txId[i], fake_txData[i] : i번째로 송신된 프레임의 ID와 데이터
+static Can_IdType fake_txId[FAKE_TX_MAX];
+static uint8 fake_txData[FAKE_TX_MAX][CAN_MAX_DLC];
+
+static uint32 fake_txCount;		// 송신된 프레임 수
+
+
+/* 가짜 Gpt */
+uint32 Gpt_GetTickMs(void)
+{
+	return fake_nowMs;
+}
+
+
+/* 가짜 Can_Write: 보낸 프레임을 기록 */
+Std_ReturnType Can_Write(const Can_PduType *pdu)
+{
+	uint8 i;
+
+	if (fake_txCount < FAKE_TX_MAX) {
+		fake_txId[fake_txCount] = pdu->id;
+		for (i = 0u; i < pdu->length; i++) {
+			fake_txData[fake_txCount][i] = pdu->sdu[i];
+		}
+	}
+	fake_txCount++;
+	return E_OK;
+}
+
+
+/* DRIVE_CMD 한 프레임을 포장해 수신 알림으로 넣음 */
+static void feed_drive_cmd(sint8 speed, sint8 steering, uint8 mode, uint8 counter)
+{
+	struct control_drive_cmd_t msg = { speed, steering, mode, counter };
+	uint8 buf[CAN_MAX_DLC];
+
+	(void)control_drive_cmd_pack(buf, &msg, sizeof(buf));
+	Com_RxIndication(CONTROL_DRIVE_CMD_FRAME_ID, buf, CONTROL_DRIVE_CMD_LENGTH);
+}
+
+
+/* 하트비트 한 프레임을 넣음 */
+static void feed_heartbeat(uint8 counter, uint8 state)
+{
+	struct control_jetson_heartbeat_t msg = { counter, state };
+	uint8 buf[CAN_MAX_DLC];
+
+	(void)control_jetson_heartbeat_pack(buf, &msg, sizeof(buf));
+	Com_RxIndication(CONTROL_JETSON_HEARTBEAT_FRAME_ID, buf, CONTROL_JETSON_HEARTBEAT_LENGTH);
+}
+
+
+/* id 프레임이 몇 번 송신됐는지 셈 */
+static uint32 count_tx(Can_IdType id)
+{
+	uint32 i;
+	uint32 n = 0u;
+
+	for (i = 0u; (i < fake_txCount) && (i < FAKE_TX_MAX); i++) {
+		if (fake_txId[i] == id) {
+			n++;
+		}
+	}
+	return n;
+}
+
+
+void setUp(void)
+{
+	fake_nowMs = 0u;
+	fake_txCount = 0u;
+	Com_Init();
+}
+
+
+void tearDown(void)
+{
+}
+
+
+/* 받기 전에는 E_NOT_OK */
+static void test_nothing_received_returns_not_ok(void)
+{
+	Com_DriveCmdType cmd;
+	uint32 age;
+
+	TEST_ASSERT_EQUAL_UINT8(E_NOT_OK, Com_GetDriveCmd(&cmd));
+	TEST_ASSERT_EQUAL_UINT8(E_NOT_OK, Com_GetHeartbeatAgeMs(&age));
+}
+
+
+/* DRIVE_CMD를 받으면 값이 그대로 나옴 */
+static void test_drive_cmd_is_decoded(void)
+{
+	Com_DriveCmdType cmd;
+
+	feed_drive_cmd(50, -20, 2u, 7u);
+	Com_MainFunctionRx();
+
+	TEST_ASSERT_EQUAL_UINT8(E_OK, Com_GetDriveCmd(&cmd));
+	TEST_ASSERT_EQUAL_INT8(50, cmd.targetSpeedPct);
+	TEST_ASSERT_EQUAL_INT8(-20, cmd.steeringPct);
+	TEST_ASSERT_EQUAL_UINT8(2u, cmd.driveMode);
+}
+
+
+/* ±100 %를 넘는 출력은 잘리고, 정의 안 된 모드는 STOP */
+static void test_out_of_range_is_made_safe(void)
+{
+	Com_DriveCmdType cmd;
+
+	feed_drive_cmd(127, -128, 9u, 0u);
+	Com_MainFunctionRx();
+
+	TEST_ASSERT_EQUAL_UINT8(E_OK, Com_GetDriveCmd(&cmd));
+	TEST_ASSERT_EQUAL_INT8(100, cmd.targetSpeedPct);
+	TEST_ASSERT_EQUAL_INT8(-100, cmd.steeringPct);
+	TEST_ASSERT_EQUAL_UINT8(0u, cmd.driveMode);
+}
+
+
+/* 하트비트 경과 시간은 마지막 수신부터 셈 */
+static void test_heartbeat_age(void)
+{
+	uint32 age;
+	uint8 state;
+
+	fake_nowMs = 1000u;
+	feed_heartbeat(0u, 1u);
+	Com_MainFunctionRx();
+	fake_nowMs = 1199u;
+
+	TEST_ASSERT_EQUAL_UINT8(E_OK, Com_GetHeartbeatAgeMs(&age));
+	TEST_ASSERT_EQUAL_UINT32(199u, age);
+	TEST_ASSERT_EQUAL_UINT8(E_OK, Com_GetJetsonState(&state));
+	TEST_ASSERT_EQUAL_UINT8(1u, state);
+}
+
+
+/* 카운터가 15 → 0으로 넘어가는 것은 정상, 건너뛰면 오류 */
+static void test_rolling_counter_check(void)
+{
+	feed_heartbeat(14u, 1u);
+	feed_heartbeat(15u, 1u);
+	feed_heartbeat(0u, 1u);
+	Com_MainFunctionRx();
+	TEST_ASSERT_EQUAL_UINT32(0u, Com_GetCounterErrorCount());
+
+	feed_heartbeat(2u, 1u);
+	Com_MainFunctionRx();
+	TEST_ASSERT_EQUAL_UINT32(1u, Com_GetCounterErrorCount());
+}
+
+
+/* 대기열이 가득 차면 넘친 프레임 수를 셈 */
+static void test_rx_queue_overflow(void)
+{
+	uint8 i;
+
+	for (i = 0u; i < 20u; i++) {
+		feed_heartbeat((uint8)(i & 0x0Fu), 1u);
+	}
+	TEST_ASSERT_TRUE(Com_GetRxOverflowCount() > 0u);
+}
+
+
+/* 100ms 동안 주기대로 송신: ESTOP 10ms, MOTOR 20ms, SENSOR 50ms, ECU 100ms */
+static void test_tx_periods(void)
+{
+	uint8 i;
+
+	for (i = 0u; i < 10u; i++) {
+		Com_MainFunctionTx();
+	}
+	TEST_ASSERT_EQUAL_UINT32(10u, count_tx(CONTROL_ESTOP_STATUS_FRAME_ID));
+	TEST_ASSERT_EQUAL_UINT32(5u, count_tx(CONTROL_MOTOR_STATUS_FRAME_ID));
+	TEST_ASSERT_EQUAL_UINT32(2u, count_tx(CONTROL_SENSOR_STATUS_FRAME_ID));
+	TEST_ASSERT_EQUAL_UINT32(1u, count_tx(CONTROL_ECU_STATUS_FRAME_ID));
+}
+
+
+/* 송신 값과 롤링 카운터가 프레임에 실림 */
+static void test_tx_values_and_counter(void)
+{
+	struct control_estop_status_t first;
+	struct control_estop_status_t second;
+
+	Com_SetEstopStatus(TRUE, 2u);
+	Com_MainFunctionTx();
+	Com_MainFunctionTx();
+
+	(void)control_estop_status_unpack(&first, fake_txData[0], CONTROL_ESTOP_STATUS_LENGTH);
+	TEST_ASSERT_EQUAL_UINT8(1u, first.estop_active);
+	TEST_ASSERT_EQUAL_UINT8(2u, first.estop_cause);
+	TEST_ASSERT_EQUAL_UINT8(0u, first.estop_counter);
+
+	/* 두 번째 ESTOP 프레임 찾기 (첫 호출에는 다른 메시지도 함께 나감) */
+	(void)control_estop_status_unpack(&second, fake_txData[4], CONTROL_ESTOP_STATUS_LENGTH);
+	TEST_ASSERT_EQUAL_UINT16(CONTROL_ESTOP_STATUS_FRAME_ID, fake_txId[4]);
+	TEST_ASSERT_EQUAL_UINT8(1u, second.estop_counter);
+}
+
+
+int main(void)
+{
+	UNITY_BEGIN();
+	RUN_TEST(test_nothing_received_returns_not_ok);
+	RUN_TEST(test_drive_cmd_is_decoded);
+	RUN_TEST(test_out_of_range_is_made_safe);
+	RUN_TEST(test_heartbeat_age);
+	RUN_TEST(test_rolling_counter_check);
+	RUN_TEST(test_rx_queue_overflow);
+	RUN_TEST(test_tx_periods);
+	RUN_TEST(test_tx_values_and_counter);
+	return UNITY_END();
+}
