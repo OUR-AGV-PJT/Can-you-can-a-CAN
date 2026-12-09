@@ -34,6 +34,10 @@ void Com_MainFunctionTx(void);
 Std_ReturnType Com_GetDriveCmd(Com_DriveCmdType *cmd);
 
 
+/* 마지막 주행 명령 이후 경과 시간 (ms) */
+Std_ReturnType Com_GetDriveCmdAgeMs(uint32 *ageMs);
+
+
 /* 최근 정지 요청 여부와 사유 */
 Std_ReturnType Com_GetStopRequest(boolean *active, uint8 *reason);
 
@@ -70,7 +74,7 @@ void Com_SetActiveDtcCount(uint8 count);
 
 /* ---------- 진단 ---------- */
 
-/* 롤링 카운터가 1씩 늘지 않은 수신 횟수 (메시지 유실·중복) */
+/* 롤링 카운터가 1씩 늘지 않은 수신 횟수 (유실·중복, 같은 카운터 반복은 새 프레임으로 인정 안 함) */
 uint32 Com_GetCounterErrorCount(void);
 
 

@@ -13,9 +13,10 @@
 #include <time.h>
 #include "Std_Types.h"
 #include "Mcal_Gpt.h"
-#include "Mcal_Can.h"
 #include "Com.h"
 #include "Os.h"
+#include "EcuM.h"
+#include "Rte.h"
 
 #define SIM_LOOP_SLEEP_US	(200u)		// 한 바퀴 쉬는 시간 (CPU 점유 방지, 1ms보다 짧게)
 #define SIM_PRINT_PERIOD_MS	(1000u)		// 상태 출력 주기
@@ -47,7 +48,15 @@ static void sim_print_status(void)
 	uint32 hbAge;
 	uint8 jetson;
 
-	printf("[%6u ms] ", (unsigned)Gpt_GetTickMs());
+	// stateName[s] : 안전 상태 s의 이름 (Rte.h RTE_SAFETY_*)
+	static const char *const stateName[] = { "INIT", "READY", "DRIVE", "ESTOP", "FAULT" };
+	Rte_SafetyStateType state = RTE_SAFETY_INIT;
+	Rte_EstopStatusType estop = { FALSE, RTE_ESTOP_NONE };
+
+	(void)Rte_Read_SafetyState(&state);
+	(void)Rte_Read_EstopStatus(&estop);
+	printf("[%6u ms] STATE=%s estop=%u cause=%u | ", (unsigned)Gpt_GetTickMs(),
+		(state <= RTE_SAFETY_FAULT) ? stateName[state] : "?", (unsigned)estop.active, (unsigned)estop.cause);
 	if (Com_GetDriveCmd(&cmd) == E_OK) {
 		printf("DRIVE speed=%d%% steer=%d%% mode=%u | ", cmd.targetSpeedPct, cmd.steeringPct, cmd.driveMode);
 	}
@@ -73,12 +82,9 @@ int main(void)
 	(void)signal(SIGINT, sim_on_signal);
 	(void)signal(SIGTERM, sim_on_signal);
 
-	Gpt_Init();
-	if (Can_Init() != E_OK) {
+	if (EcuM_Init() != E_OK) {
 		return 1;
 	}
-	Com_Init();
-	Os_Init();
 
 	lastPrintMs = Gpt_GetTickMs();
 	while (sim_running != 0) {

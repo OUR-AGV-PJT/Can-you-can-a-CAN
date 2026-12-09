@@ -5,6 +5,7 @@
 #include "Mcal_Can.h"
 #include "Mcal_Gpt.h"
 #include "control.h"
+#include "Dem.h"
 
 #define COM_COUNTER_MASK		(0x0Fu)		// 롤링 카운터 4비트
 #define COM_PERCENT_MAX			(100)		// 목표 속도·조향 상한 (%)
@@ -81,11 +82,18 @@ static void com_tx_sched_reset(com_TxStateType *sched, uint32 periodMs)
 }
 
 
-/* 수신 시각과 롤링 카운터 갱신 (첫 수신 뒤부터 +1이 아니면 오류로 셈) */
+/*
+ * 수신 시각과 롤링 카운터 갱신 (첫 수신 뒤부터 +1이 아니면 오류로 셈)
+ * 카운터가 그대로인 프레임은 송신 쪽이 멈춘 채 같은 프레임을 반복한 것으로 보고 수신 시각을 갱신하지 않음 (README F7)
+ */
 static void com_rx_state_update(com_RxStateType *state, uint8 counter)
 {
-	/* 이전 값을 받은 적이 있으면 1씩 늘었는지 확인 */
+	/* 이전 값을 받은 적이 있으면 1씩 늘었는지 확인, 같으면 새 프레임으로 인정하지 않음 */
 	if (state->received == TRUE) {
+		if (counter == state->lastCounter) {
+			com_counterErrorCount++;
+			return;
+		}
 		if (counter != (uint8)((state->lastCounter + 1u) & COM_COUNTER_MASK)) {
 			com_counterErrorCount++;
 		}
@@ -268,6 +276,10 @@ void Com_RxIndication(Can_IdType id, const uint8 *data, uint8 length)
 /* 수신 대기열을 비우며 메시지 해석 */
 void Com_MainFunctionRx(void)
 {
+	/* 버스오프는 통신 고장으로 기록 */
+	(void)Dem_ReportEventStatus(DEM_EVENT_CAN_BUSOFF,
+		(Can_IsBusOff() == TRUE) ? DEM_EVENT_STATUS_FAILED : DEM_EVENT_STATUS_PASSED);
+
 	/* 넣는 쪽(인터럽트)은 head만, 꺼내는 쪽(여기)은 tail만 바꾸므로 잠금 없이 안전 */
 	while (com_rxTail != com_rxHead) {
 		com_rx_dispatch(&com_rxQueue[com_rxTail]);
@@ -311,6 +323,17 @@ Std_ReturnType Com_GetDriveCmd(Com_DriveCmdType *cmd)
 		return E_NOT_OK;
 	}
 	*cmd = com_driveCmd;
+	return E_OK;
+}
+
+
+/* 마지막 주행 명령 이후 경과 시간 (ms) */
+Std_ReturnType Com_GetDriveCmdAgeMs(uint32 *ageMs)
+{
+	if ((ageMs == NULL_PTR) || (com_driveState.received == FALSE)) {
+		return E_NOT_OK;
+	}
+	*ageMs = Gpt_GetTickMs() - com_driveState.lastRxMs;
 	return E_OK;
 }
 

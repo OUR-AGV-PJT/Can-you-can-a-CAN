@@ -1,11 +1,32 @@
 /* Rte — App과 BSW를 잇는 통로 (판단 없이 이름과 형식만 연결) */
 #include "Rte.h"
 #include "Com.h"
+#include "Dem.h"
+#include "IoHwAb.h"
 #include "Os.h"
 
-static Rte_EstopStatusType rte_estopStatus;		// SafetyMgr가 쓴 최근 비상정지 상태
-static boolean rte_estopWritten = FALSE;		// 비상정지 상태가 한 번이라도 쓰였는지
+// rte_faultToDem[f] : Rte 고장 번호 f에 해당하는 Dem 이벤트
+static const Dem_EventIdType rte_faultToDem[] = {
+	DEM_EVENT_HB_TIMEOUT,		// RTE_FAULT_HB_TIMEOUT
+	DEM_EVENT_ULTRASONIC_FAULT,	// RTE_FAULT_ULTRASONIC
+	DEM_EVENT_IMU_FAULT,		// RTE_FAULT_IMU
+	DEM_EVENT_MOTOR_DRV_FAULT,	// RTE_FAULT_MOTOR_DRV
+	DEM_EVENT_TILT,				// RTE_FAULT_TILT
+	DEM_EVENT_COLLISION,		// RTE_FAULT_COLLISION
+};
 
+#define RTE_FAULT_COUNT		(sizeof(rte_faultToDem) / sizeof(rte_faultToDem[0]))
+
+/* App 모듈끼리 주고받는 값 (쓰기 전에는 읽기 실패) */
+static Rte_EstopStatusType rte_estopStatus;			// SafetyMgr → 최근 비상정지 상태
+static boolean rte_estopWritten = FALSE;
+static Rte_SafetyStateType rte_safetyState;			// SafetyMgr → DriveCtrl 안전 상태
+static boolean rte_safetyWritten = FALSE;
+static Rte_MonitorStatusType rte_monitorStatus;		// Monitor → SafetyMgr 판단 결과
+static boolean rte_monitorWritten = FALSE;
+
+
+/* ---------- Jetson → STM32 ---------- */
 
 /* 최근 주행 명령 */
 Std_ReturnType Rte_Read_DriveCmd(Rte_DriveCmdType *cmd)
@@ -19,6 +40,13 @@ Std_ReturnType Rte_Read_DriveCmd(Rte_DriveCmdType *cmd)
 	cmd->steeringPct = com.steeringPct;
 	cmd->mode = com.driveMode;
 	return E_OK;
+}
+
+
+/* 마지막 주행 명령 이후 경과 시간 */
+Std_ReturnType Rte_Read_DriveCmdAgeMs(uint32 *ageMs)
+{
+	return Com_GetDriveCmdAgeMs(ageMs);
 }
 
 
@@ -39,30 +67,40 @@ Std_ReturnType Rte_Read_JetsonState(Rte_JetsonStateType *state)
 }
 
 
-/* 마지막 하트비트 이후 경과 시간 (ms) */
+/* 마지막 하트비트 이후 경과 시간 */
 Std_ReturnType Rte_Read_HeartbeatAgeMs(uint32 *ageMs)
 {
 	return Com_GetHeartbeatAgeMs(ageMs);
 }
 
 
-/* 전방 거리 (센서 BSW 구현 전이라 항상 측정 실패) */
+/* ---------- 센서 ---------- */
+
+/* 전방 거리 */
 Std_ReturnType Rte_Read_FrontDistanceMm(uint16 *distMm)
 {
-	COMPILER_UNUSED(distMm);
-	return E_NOT_OK;
+	return IoHwAb_GetFrontDistanceMm(distMm);
 }
 
 
-/* 롤·피치 (센서 BSW 구현 전이라 항상 측정 실패) */
-Std_ReturnType Rte_Read_Attitude(Rte_AttitudeType *attitude)
+/* 롤·피치·가속도 크기 */
+Std_ReturnType Rte_Read_ImuData(Rte_ImuDataType *imu)
 {
-	COMPILER_UNUSED(attitude);
-	return E_NOT_OK;
+	IoHwAb_ImuDataType data;
+
+	if ((imu == NULL_PTR) || (IoHwAb_GetImuData(&data) != E_OK)) {
+		return E_NOT_OK;
+	}
+	imu->attitude.rollDeci = data.rollDeci;
+	imu->attitude.pitchDeci = data.pitchDeci;
+	imu->accelMilliG = data.accelMilliG;
+	return E_OK;
 }
 
 
-/* SafetyMgr가 정한 비상정지 상태 */
+/* ---------- App 모듈끼리 ---------- */
+
+/* 비상정지 상태 */
 Std_ReturnType Rte_Read_EstopStatus(Rte_EstopStatusType *status)
 {
 	if ((status == NULL_PTR) || (rte_estopWritten == FALSE)) {
@@ -73,7 +111,55 @@ Std_ReturnType Rte_Read_EstopStatus(Rte_EstopStatusType *status)
 }
 
 
-/* 비상정지 상태: DriveCtrl이 읽도록 보관하고 CAN으로 송신 */
+/* 안전 상태 */
+Std_ReturnType Rte_Read_SafetyState(Rte_SafetyStateType *state)
+{
+	if ((state == NULL_PTR) || (rte_safetyWritten == FALSE)) {
+		return E_NOT_OK;
+	}
+	*state = rte_safetyState;
+	return E_OK;
+}
+
+
+/* Monitor 판단 결과 */
+Std_ReturnType Rte_Read_MonitorStatus(Rte_MonitorStatusType *status)
+{
+	if ((status == NULL_PTR) || (rte_monitorWritten == FALSE)) {
+		return E_NOT_OK;
+	}
+	*status = rte_monitorStatus;
+	return E_OK;
+}
+
+
+/* ---------- 고장 상태 ---------- */
+
+/* 고장 이벤트가 지금 고장 중인지 */
+Std_ReturnType Rte_Read_FaultActive(Rte_FaultIdType faultId, boolean *active)
+{
+	if ((active == NULL_PTR) || (faultId >= RTE_FAULT_COUNT)) {
+		return E_NOT_OK;
+	}
+	*active = Dem_IsEventFailed(rte_faultToDem[faultId]);
+	return E_OK;
+}
+
+
+/* 삭제되지 않은 고장코드가 있는지 */
+Std_ReturnType Rte_Read_FaultStored(boolean *stored)
+{
+	if (stored == NULL_PTR) {
+		return E_NOT_OK;
+	}
+	*stored = Dem_HasStoredDtc();
+	return E_OK;
+}
+
+
+/* ---------- 쓰기 ---------- */
+
+/* 비상정지 상태: 보관하고 CAN으로 송신 */
 Std_ReturnType Rte_Write_EstopStatus(const Rte_EstopStatusType *status)
 {
 	if (status == NULL_PTR) {
@@ -86,13 +172,37 @@ Std_ReturnType Rte_Write_EstopStatus(const Rte_EstopStatusType *status)
 }
 
 
-/* 모터 출력: CAN으로 송신 (모터 드라이버 연결은 #48) */
+/* 모터 출력: 모터 드라이버에 쓰고, CAN에는 실제 적용한 값을 보고 */
 Std_ReturnType Rte_Write_MotorOutput(const Rte_MotorOutputType *output)
 {
+	Std_ReturnType ret;
+
 	if (output == NULL_PTR) {
 		return E_NOT_OK;
 	}
+	ret = IoHwAb_SetMotorOutput(output->leftPct, output->rightPct);
 	Com_SetMotorStatus(output->leftPct, output->rightPct);
+	return ret;
+}
+
+
+/* 안전 상태 */
+Std_ReturnType Rte_Write_SafetyState(Rte_SafetyStateType state)
+{
+	rte_safetyState = state;
+	rte_safetyWritten = TRUE;
+	return E_OK;
+}
+
+
+/* Monitor 판단 결과 */
+Std_ReturnType Rte_Write_MonitorStatus(const Rte_MonitorStatusType *status)
+{
+	if (status == NULL_PTR) {
+		return E_NOT_OK;
+	}
+	rte_monitorStatus = *status;
+	rte_monitorWritten = TRUE;
 	return E_OK;
 }
 
@@ -116,12 +226,16 @@ Std_ReturnType Rte_Write_SensorStatus(const Rte_SensorStatusType *status)
 }
 
 
-/* 고장 보고 (Dem 구현 전이라 항상 실패) */
+/* ---------- 서비스 ---------- */
+
+/* 고장 발생·해소 보고 → Dem */
 Std_ReturnType Rte_Call_ReportFault(Rte_FaultIdType faultId, boolean failed)
 {
-	COMPILER_UNUSED(faultId);
-	COMPILER_UNUSED(failed);
-	return E_NOT_OK;
+	if (faultId >= RTE_FAULT_COUNT) {
+		return E_NOT_OK;
+	}
+	return Dem_ReportEventStatus(rte_faultToDem[faultId],
+		(failed == TRUE) ? DEM_EVENT_STATUS_FAILED : DEM_EVENT_STATUS_PASSED);
 }
 
 

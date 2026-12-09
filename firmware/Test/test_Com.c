@@ -4,6 +4,7 @@
 #include "Com_Cbk.h"
 #include "Mcal_Can.h"
 #include "control.h"
+#include "Dem.h"
 
 #define FAKE_TX_MAX		(64u)	// 기록할 송신 프레임 수
 
@@ -35,6 +36,22 @@ Std_ReturnType Can_Write(const Can_PduType *pdu)
 		}
 	}
 	fake_txCount++;
+	return E_OK;
+}
+
+
+/* 가짜 Can_IsBusOff: 항상 정상 */
+boolean Can_IsBusOff(void)
+{
+	return FALSE;
+}
+
+
+/* 가짜 Dem: 보고만 받음 */
+Std_ReturnType Dem_ReportEventStatus(Dem_EventIdType eventId, Dem_EventStatusType status)
+{
+	COMPILER_UNUSED(eventId);
+	COMPILER_UNUSED(status);
 	return E_OK;
 }
 
@@ -163,6 +180,40 @@ static void test_rolling_counter_check(void)
 }
 
 
+/* 같은 카운터가 반복되면 새 하트비트로 인정하지 않음 (송신 쪽 멈춤) */
+static void test_repeated_counter_is_stale(void)
+{
+	uint32 age;
+
+	fake_nowMs = 1000u;
+	feed_heartbeat(5u, 1u);
+	Com_MainFunctionRx();
+	fake_nowMs = 1150u;
+	feed_heartbeat(5u, 1u);
+	Com_MainFunctionRx();
+	fake_nowMs = 1200u;
+
+	TEST_ASSERT_EQUAL_UINT8(E_OK, Com_GetHeartbeatAgeMs(&age));
+	TEST_ASSERT_EQUAL_UINT32(200u, age);
+	TEST_ASSERT_EQUAL_UINT32(1u, Com_GetCounterErrorCount());
+}
+
+
+/* 주행 명령 경과 시간 */
+static void test_drive_cmd_age(void)
+{
+	uint32 age;
+
+	TEST_ASSERT_EQUAL_UINT8(E_NOT_OK, Com_GetDriveCmdAgeMs(&age));
+	fake_nowMs = 500u;
+	feed_drive_cmd(10, 0, 2u, 0u);
+	Com_MainFunctionRx();
+	fake_nowMs = 650u;
+	TEST_ASSERT_EQUAL_UINT8(E_OK, Com_GetDriveCmdAgeMs(&age));
+	TEST_ASSERT_EQUAL_UINT32(150u, age);
+}
+
+
 /* 대기열이 가득 차면 넘친 프레임 수를 셈 */
 static void test_rx_queue_overflow(void)
 {
@@ -220,6 +271,8 @@ int main(void)
 	RUN_TEST(test_out_of_range_is_made_safe);
 	RUN_TEST(test_heartbeat_age);
 	RUN_TEST(test_rolling_counter_check);
+	RUN_TEST(test_repeated_counter_is_stale);
+	RUN_TEST(test_drive_cmd_age);
 	RUN_TEST(test_rx_queue_overflow);
 	RUN_TEST(test_tx_periods);
 	RUN_TEST(test_tx_values_and_counter);

@@ -2,7 +2,7 @@
  * Rte — App과 BSW를 잇는 통로
  *
  * App은 이 헤더 하나만 포함합니다. 값은 물리 단위(%, mm, 0.1deg)로 주고받습니다.
- * 열거값은 can/control.dbc 기준이며, docs/DBC.md 8절 논의에 따라 바뀔 수 있습니다.
+ * CAN 신호 열거값은 can/control.dbc 기준이며, docs/DBC.md 8절 논의에 따라 바뀔 수 있습니다.
  */
 #ifndef RTE_H
 #define RTE_H
@@ -46,8 +46,22 @@ typedef uint8 Rte_EcuStateType;
 #define RTE_ECUSTATE_SAFE_STOP		(2u)	// 안전 정지 중
 #define RTE_ECUSTATE_FAULT			(3u)	// 고장
 
-/* 고장 이벤트 번호 (Dem에서 정의 예정) */
-typedef uint16 Rte_FaultIdType;
+/* 안전 상태 (README 5.3, SafetyMgr가 정함) */
+typedef uint8 Rte_SafetyStateType;
+#define RTE_SAFETY_INIT				(0u)	// 자가 진단 중, 모터 정지
+#define RTE_SAFETY_READY			(1u)	// 주행 명령 대기, 모터 정지
+#define RTE_SAFETY_DRIVE			(2u)	// Jetson 명령대로 주행
+#define RTE_SAFETY_ESTOP			(3u)	// 비상정지, 원인 해소 + 해제 명령 필요
+#define RTE_SAFETY_FAULT			(4u)	// 고장, 진단 PC에서 해제 필요
+
+/* 고장 이벤트 번호 (Dem 이벤트에 연결) */
+typedef uint8 Rte_FaultIdType;
+#define RTE_FAULT_HB_TIMEOUT		(0u)	// Jetson 하트비트 끊김
+#define RTE_FAULT_ULTRASONIC		(1u)	// 초음파 센서 이상
+#define RTE_FAULT_IMU				(2u)	// IMU 응답 없음
+#define RTE_FAULT_MOTOR_DRV			(3u)	// 모터 드라이버 통신 이상
+#define RTE_FAULT_TILT				(4u)	// 기울어짐
+#define RTE_FAULT_COLLISION			(5u)	// 충돌 충격
 
 /* Jetson 주행 명령 */
 typedef struct {
@@ -80,6 +94,19 @@ typedef struct {
 	sint16				pitchDeci;		// 피치 (0.1 deg)
 } Rte_AttitudeType;
 
+/* IMU 측정값 */
+typedef struct {
+	Rte_AttitudeType	attitude;		// 롤·피치
+	uint16				accelMilliG;	// 가속도 크기 (1/1000 g, 정지 시 약 1000)
+} Rte_ImuDataType;
+
+/* Monitor 판단 결과 (SafetyMgr가 읽음) */
+typedef struct {
+	boolean				tilt;			// 기울어짐 지속
+	boolean				collision;		// 충돌 충격 감지 (일정 시간 유지)
+	boolean				imuFault;		// IMU 응답 없음
+} Rte_MonitorStatusType;
+
 /* 센서 상태 (Monitor가 내보냄) */
 typedef struct {
 	uint16				frontDistanceMm;	// 전방 거리 (mm)
@@ -90,6 +117,10 @@ typedef struct {
 
 /* 최근 주행 명령 */
 Std_ReturnType Rte_Read_DriveCmd(Rte_DriveCmdType *cmd);
+
+
+/* 마지막 주행 명령 이후 경과 시간 (ms) */
+Std_ReturnType Rte_Read_DriveCmdAgeMs(uint32 *ageMs);
 
 
 /* 정지 요청 여부와 사유 */
@@ -104,30 +135,56 @@ Std_ReturnType Rte_Read_JetsonState(Rte_JetsonStateType *state);
 Std_ReturnType Rte_Read_HeartbeatAgeMs(uint32 *ageMs);
 
 
-/* ---------- 읽기: 센서 (E_NOT_OK: 측정 실패) ---------- */
+/* ---------- 읽기: 센서 (E_NOT_OK: 센서 고장) ---------- */
 
-/* 전방 거리 (mm) */
+/* 전방 거리 (mm, 반사파 없으면 4000) */
 Std_ReturnType Rte_Read_FrontDistanceMm(uint16 *distMm);
 
 
-/* 롤·피치 */
-Std_ReturnType Rte_Read_Attitude(Rte_AttitudeType *attitude);
+/* 롤·피치·가속도 크기 */
+Std_ReturnType Rte_Read_ImuData(Rte_ImuDataType *imu);
 
 
 /* ---------- 읽기: App 모듈끼리 ---------- */
 
-/* SafetyMgr가 정한 비상정지 상태 (DriveCtrl이 읽음) */
+/* SafetyMgr가 정한 비상정지 상태 */
 Std_ReturnType Rte_Read_EstopStatus(Rte_EstopStatusType *status);
+
+
+/* SafetyMgr가 정한 안전 상태 (DriveCtrl이 읽음, 쓰기 전에는 E_NOT_OK) */
+Std_ReturnType Rte_Read_SafetyState(Rte_SafetyStateType *state);
+
+
+/* Monitor 판단 결과 (SafetyMgr가 읽음) */
+Std_ReturnType Rte_Read_MonitorStatus(Rte_MonitorStatusType *status);
+
+
+/* ---------- 읽기: 고장 상태 ---------- */
+
+/* 고장 이벤트가 지금 고장 중인지 */
+Std_ReturnType Rte_Read_FaultActive(Rte_FaultIdType faultId, boolean *active);
+
+
+/* 삭제되지 않은 고장코드가 있는지 (FAULT 해제 조건) */
+Std_ReturnType Rte_Read_FaultStored(boolean *stored);
 
 
 /* ---------- 쓰기 ---------- */
 
-/* 비상정지 상태 (SafetyMgr → CAN, DriveCtrl) */
+/* 비상정지 상태 (SafetyMgr → CAN) */
 Std_ReturnType Rte_Write_EstopStatus(const Rte_EstopStatusType *status);
 
 
-/* 모터 출력 (DriveCtrl → 모터 드라이버, CAN) */
+/* 모터 출력 (DriveCtrl → 모터 드라이버, CAN), E_NOT_OK: 모터 드라이버 통신 실패 */
 Std_ReturnType Rte_Write_MotorOutput(const Rte_MotorOutputType *output);
+
+
+/* 안전 상태 (SafetyMgr → DriveCtrl) */
+Std_ReturnType Rte_Write_SafetyState(Rte_SafetyStateType state);
+
+
+/* Monitor 판단 결과 (Monitor → SafetyMgr) */
+Std_ReturnType Rte_Write_MonitorStatus(const Rte_MonitorStatusType *status);
 
 
 /* ECU 상태 (SafetyMgr → CAN) */
