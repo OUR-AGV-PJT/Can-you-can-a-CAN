@@ -37,4 +37,8 @@ void Os_RunOnce(void);
 /* 주기를 넘긴 횟수 (태스크 실행이 다음 차례까지 끝나지 않은 경우) */
 uint32 Os_GetOverrunCount(void);
 
+
+/* 부팅 후 경과 시간 (ms), 위층(Rte)이 Gpt를 직접 부르지 않도록 전달 */
+uint32 Os_GetTimeMs(void);
+
 #endif /* OS_H */

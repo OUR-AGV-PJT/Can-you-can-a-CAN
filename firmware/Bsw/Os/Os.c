@@ -70,3 +70,10 @@ uint32 Os_GetOverrunCount(void)
 {
 	return os_overrunCount;
 }
+
+
+/* 부팅 후 경과 시간 (ms) */
+uint32 Os_GetTimeMs(void)
+{
+	return Gpt_GetTickMs();
+}

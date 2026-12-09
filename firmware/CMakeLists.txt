@@ -1,6 +1,6 @@
 # 펌웨어 전체 빌드 (FIRMWARE-RULES.md 2절)
 #   FW_TARGET=stm32 : 보드용 agv_ecu.elf (Mcal/stm32 + Target/stm32)
-#   FW_TARGET=host  : PC용 ecu_sim (Mcal/host + Target/host) — #33에서 추가 예정
+#   FW_TARGET=host  : PC용 ecu_sim (Mcal/host + Target/host, Linux) + 단위 테스트 (Test/)
 cmake_minimum_required(VERSION 3.22)
 
 set(CMAKE_C_STANDARD 11)
@@ -62,7 +62,22 @@ if(FW_TARGET STREQUAL "stm32")
 	target_link_libraries(${CMAKE_PROJECT_NAME} stm32cubemx)
 
 elseif(FW_TARGET STREQUAL "host")
-	message(FATAL_ERROR "host 빌드는 #33에서 추가 예정입니다.")
+	project(agv_host C)
+
+	add_compile_options(-Wall -Wextra)
+
+	# PC용 ECU 실행 파일 (SocketCAN이 필요해 Linux·WSL에서만 빌드)
+	if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+		file(GLOB_RECURSE FW_MCAL_HOST_SRC CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/Mcal/host/*.c)
+		add_executable(ecu_sim ${FW_SHARED_FILES} ${FW_MCAL_HOST_SRC} Target/host/main.c)
+		target_include_directories(ecu_sim PRIVATE ${FW_INCLUDE_DIRS})
+	else()
+		message(STATUS "ecu_sim은 Linux(WSL)에서만 빌드합니다. 지금은 단위 테스트만 빌드합니다.")
+	endif()
+
+	# 단위 테스트 (Unity)
+	enable_testing()
+	add_subdirectory(Test)
 
 else()
 	message(FATAL_ERROR "FW_TARGET은 stm32 또는 host만 가능합니다: ${FW_TARGET}")

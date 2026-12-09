@@ -19,6 +19,8 @@ typedef uint16_t	uint16;
 typedef int16_t		sint16;
 typedef uint32_t	uint32;
 typedef int32_t		sint32;
+typedef uint64_t	uint64;
+typedef int64_t		sint64;
 
 /* 실수 타입 */
 typedef float		float32;
