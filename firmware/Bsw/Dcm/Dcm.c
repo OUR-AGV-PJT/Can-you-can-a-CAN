@@ -38,8 +38,11 @@ typedef enum {
 // dcm_rxData[i] : 모으는 중인 요청 데이터
 static uint8 dcm_rxData[DCM_DATA_MAX];
 
-// dcm_lastFrame[i] : 직전에 보낸 응답 프레임 (같은 SEQ 재요청 시 다시 보냄)
+// dcm_lastFrame[i] : 직전에 보낸 응답 프레임 (같은 요청 재전송 시 다시 보냄)
 static uint8 dcm_lastFrame[DCM_FRAME_MAX];
+
+// dcm_lastReq[i] : 직전에 처리한 요청 데이터 (재전송 판단용)
+static uint8 dcm_lastReq[DCM_DATA_MAX];
 
 static dcm_RxStateType dcm_rxState;		// 프레임 수신 단계
 static uint8 dcm_rxLen;					// 요청 LEN
@@ -50,6 +53,7 @@ static uint32 dcm_lastByteMs;			// 마지막 바이트를 받은 시각
 static boolean dcm_hasLastSeq;			// 처리한 요청이 있는지
 static uint8 dcm_lastSeq;				// 직전에 처리한 SEQ
 static uint8 dcm_lastFrameLen;			// 직전 응답 프레임 길이
+static uint8 dcm_lastReqLen;			// 직전 요청 길이
 
 
 /* CRC-16/CCITT-FALSE */
@@ -91,6 +95,23 @@ static void dcm_send_response(uint8 seq, const uint8 *data, uint8 length)
 	dcm_lastFrame[4u + length] = (uint8)(crc & 0xFFu);
 	dcm_lastFrameLen = (uint8)(length + DCM_FRAME_OVERHEAD);
 	(void)Uart_Write(dcm_lastFrame, dcm_lastFrameLen);
+}
+
+
+/* 직전 요청과 SEQ·내용이 모두 같은 재전송인지 */
+static boolean dcm_is_retransmission(void)
+{
+	uint8 i;
+
+	if ((dcm_hasLastSeq == FALSE) || (dcm_rxSeq != dcm_lastSeq) || (dcm_rxLen != dcm_lastReqLen)) {
+		return FALSE;
+	}
+	for (i = 0u; i < dcm_rxLen; i++) {
+		if (dcm_rxData[i] != dcm_lastReq[i]) {
+			return FALSE;
+		}
+	}
+	return TRUE;
 }
 
 
@@ -201,13 +222,17 @@ static void dcm_handle_frame(void)
 		return;
 	}
 
-	/* 같은 순번이 다시 오면 실행하지 않고 직전 응답만 다시 보냄 */
-	if ((dcm_hasLastSeq == TRUE) && (dcm_rxSeq == dcm_lastSeq)) {
+	/* 응답을 못 받은 쪽이 같은 요청을 다시 보내면 실행하지 않고 직전 응답만 다시 보냄 */
+	if (dcm_is_retransmission() == TRUE) {
 		(void)Uart_Write(dcm_lastFrame, dcm_lastFrameLen);
 		return;
 	}
 	respLen = dcm_process(dcm_rxData, dcm_rxLen, resp);
 	dcm_lastSeq = dcm_rxSeq;
+	dcm_lastReqLen = dcm_rxLen;
+	for (i = 0u; i < dcm_rxLen; i++) {
+		dcm_lastReq[i] = dcm_rxData[i];
+	}
 	dcm_hasLastSeq = TRUE;
 	dcm_send_response(dcm_rxSeq, resp, respLen);
 }
@@ -266,6 +291,7 @@ void Dcm_Init(void)
 	dcm_rxState = DCM_RX_WAIT_SOF;
 	dcm_hasLastSeq = FALSE;
 	dcm_lastFrameLen = 0u;
+	dcm_lastReqLen = 0u;
 	dcm_lastByteMs = Gpt_GetTickMs();
 }
 

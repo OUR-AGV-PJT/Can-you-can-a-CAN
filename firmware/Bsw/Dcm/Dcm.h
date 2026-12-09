@@ -6,7 +6,8 @@
  * 프레임: SOF(0xA5) | LEN | SEQ | DATA(LEN) | CRC16(상위, 하위)
  *   - CRC16: CRC-16/CCITT-FALSE (다항식 0x1021, 초깃값 0xFFFF), 범위 LEN ~ DATA
  *   - 응답은 요청과 같은 SEQ
- *   - 길이·CRC 오류 프레임은 버림, 직전과 같은 SEQ는 다시 실행하지 않고 직전 응답을 다시 보냄
+ *   - 길이·CRC 오류 프레임은 버림
+ *   - 직전과 SEQ·내용이 같은 요청(재전송)은 다시 실행하지 않고 직전 응답을 다시 보냄
  *
  * UDS 서비스
  *   0x3E 00        TesterPresent                    → 7E 00

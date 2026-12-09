@@ -193,7 +193,7 @@ static void test_bad_crc_ignored(void)
 }
 
 
-/* 같은 SEQ 재요청은 다시 실행하지 않고 직전 응답을 그대로 재전송 */
+/* 같은 SEQ·같은 내용 재요청은 다시 실행하지 않고 직전 응답을 그대로 재전송 */
 static void test_duplicate_seq_not_executed(void)
 {
 	const uint8 clr[4] = { 0x14u, 0xFFu, 0xFFu, 0xFFu };
@@ -209,6 +209,23 @@ static void test_duplicate_seq_not_executed(void)
 	Dcm_MainFunction();
 	TEST_ASSERT_EQUAL_UINT32(2u, fake_txCalls);
 	TEST_ASSERT_TRUE(Dem_HasStoredDtc());
+}
+
+
+/* SEQ가 같아도 요청 내용이 다르면 새 요청으로 실행 */
+static void test_same_seq_different_request(void)
+{
+	const uint8 read[3] = { 0x19u, 0x02u, 0xFFu };
+	const uint8 clr[4] = { 0x14u, 0xFFu, 0xFFu, 0xFFu };
+
+	(void)Dem_ReportEventStatus(DEM_EVENT_TILT, DEM_EVENT_STATUS_FAILED);
+	(void)Dem_ReportEventStatus(DEM_EVENT_TILT, DEM_EVENT_STATUS_PASSED);
+	push_request(8u, read, 3u, 0u);
+	Dcm_MainFunction();
+	push_request(8u, clr, 4u, 0u);
+	Dcm_MainFunction();
+	TEST_ASSERT_EQUAL_HEX8(0x54u, response_data()[0]);
+	TEST_ASSERT_FALSE(Dem_HasStoredDtc());
 }
 
 
@@ -298,6 +315,7 @@ int main(void)
 	RUN_TEST(test_read_dtc_count);
 	RUN_TEST(test_bad_crc_ignored);
 	RUN_TEST(test_duplicate_seq_not_executed);
+	RUN_TEST(test_same_seq_different_request);
 	RUN_TEST(test_clear_conditions);
 	RUN_TEST(test_negative_responses);
 	RUN_TEST(test_split_frame);
