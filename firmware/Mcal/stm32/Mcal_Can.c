@@ -1,11 +1,10 @@
 /* Can — CAN 컨트롤러 드라이버, 보드용 (bxCAN HAL, 수신 FIFO0 인터럽트) */
-#include "Can.h"
+#include "Mcal_Can.h"
 #include "Com_Cbk.h"
 #include "stm32f1xx_hal.h"
+#include "can.h"		// CubeMX 생성: CAN 핸들 hcan 선언
 
 #define CAN_FILTER_BANK		(0u)	// 사용할 필터 뱅크
-
-extern CAN_HandleTypeDef hcan;	// CubeMX가 main.c에 만든 CAN 핸들
 
 
 /* 모든 표준 ID를 받는 필터 설정 (ID 판단은 Com이 함) */

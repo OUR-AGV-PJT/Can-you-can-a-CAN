@@ -1,6 +1,6 @@
 /* Os 태스크 표와 태스크 본문 (README 5.2 STM32 태스크 구성) */
 #include "Os_Cfg.h"
-#include "Can.h"
+#include "Mcal_Can.h"
 #include "Com.h"
 
 /* 1ms 태스크: 스케줄러 기준 시간 관리 */

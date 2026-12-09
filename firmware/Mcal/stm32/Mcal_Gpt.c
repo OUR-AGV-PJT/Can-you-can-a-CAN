@@ -1,5 +1,5 @@
 /* Gpt — 시간 기준, 보드용 (SysTick 1ms) */
-#include "Gpt.h"
+#include "Mcal_Gpt.h"
 #include "stm32f1xx_hal.h"
 
 /* 시간 기준 초기화 (SysTick은 HAL_Init에서 이미 시작되므로 할 일 없음) */

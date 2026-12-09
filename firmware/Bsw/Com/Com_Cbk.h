@@ -7,7 +7,7 @@
 #define COM_CBK_H
 
 #include "Std_Types.h"
-#include "Can.h"
+#include "Mcal_Can.h"
 
 /*
  * 프레임 한 개 수신 알림

@@ -12,8 +12,8 @@
 #include <stdio.h>
 #include <time.h>
 #include "Std_Types.h"
-#include "Gpt.h"
-#include "Can.h"
+#include "Mcal_Gpt.h"
+#include "Mcal_Can.h"
 #include "Com.h"
 #include "Os.h"
 

@@ -1,7 +1,7 @@
 /* Os — 주기 스케줄러 (BSW) */
 #include "Os.h"
 #include "Os_Cfg.h"
-#include "Gpt.h"
+#include "Mcal_Gpt.h"
 
 // os_nextRunMs[i] : i번째 태스크의 다음 실행 시각 (ms)
 static uint32 os_nextRunMs[OS_TASK_COUNT];

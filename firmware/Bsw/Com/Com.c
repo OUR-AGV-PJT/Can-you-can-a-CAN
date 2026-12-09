@@ -2,8 +2,8 @@
 #include "Com.h"
 #include "Com_Cbk.h"
 #include "Com_Cfg.h"
-#include "Can.h"
-#include "Gpt.h"
+#include "Mcal_Can.h"
+#include "Mcal_Gpt.h"
 #include "control.h"
 
 #define COM_COUNTER_MASK		(0x0Fu)		// 롤링 카운터 4비트

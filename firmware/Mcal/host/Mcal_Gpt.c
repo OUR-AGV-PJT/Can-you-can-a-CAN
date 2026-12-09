@@ -1,7 +1,7 @@
 /* Gpt — 시간 기준, PC용 (clock_gettime) */
 #define _POSIX_C_SOURCE 200809L
 #include <time.h>
-#include "Gpt.h"
+#include "Mcal_Gpt.h"
 
 static uint64 gpt_startMs;	// Gpt_Init 시각 (ms), 보드처럼 0부터 시작하게 기준으로 뺌
 

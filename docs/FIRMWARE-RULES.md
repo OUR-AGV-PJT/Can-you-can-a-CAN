@@ -85,11 +85,11 @@ firmware/
 | `App/` | `Rte.h`, `Std_Types.h`, 자기 모듈 헤더 |
 | `Rte/` | `Bsw` 모듈 헤더, `Std_Types.h` |
 | `Bsw/` | 다른 `Bsw` 모듈 헤더, `Mcal` 헤더, `Config/*_Cfg.h`, `Std_Types.h` |
-| `Mcal/stm32/` | `stm32f1xx_hal.h`, `main.h`(CubeMX), `*_Cbk.h`, `Std_Types.h` |
+| `Mcal/stm32/` | `stm32f1xx_hal.h`, CubeMX 생성 헤더(`can.h`, `i2c.h` 등), `*_Cbk.h`, `Std_Types.h` |
 | `Mcal/host/` | 표준 C·POSIX·SocketCAN 헤더, `*_Cbk.h`, `Std_Types.h` |
 
 - `stm32f1xx_hal.h`를 포함하는 파일은 `Mcal/stm32/`와 `Target/stm32/`에만 있어야 합니다. 리뷰와 CI에서 이를 검사합니다.
-- `Mcal/stm32/`와 `Mcal/host/`의 같은 모듈은 **같은 헤더 하나**(`Mcal/<모듈>.h`)를 공유합니다. 함수 선언이 두 벌이 되지 않게 합니다.
+- `Mcal/stm32/`와 `Mcal/host/`의 같은 모듈은 **같은 헤더 하나**(`Mcal/Mcal_<모듈>.h`)를 공유합니다. 함수 선언이 두 벌이 되지 않게 합니다.
 
 ## 4. 이름 규칙
 
@@ -97,7 +97,8 @@ AUTOSAR 방식대로 **모듈 이름을 접두어**로 붙입니다.
 
 | 대상 | 형식 | 예 |
 |---|---|---|
-| 파일 | `<모듈>.c`, `<모듈>.h` | `Can.c`, `SafetyMgr.h` |
+| 파일 | `<모듈>.c`, `<모듈>.h` | `Com.c`, `SafetyMgr.h` |
+| MCAL 파일 | `Mcal_<모듈>.c`, `Mcal_<모듈>.h` | `Mcal_Can.h`, `Mcal/stm32/Mcal_Can.c` |
 | 설정 헤더 | `<모듈>_Cfg.h` | `Can_Cfg.h`, `Os_Cfg.h` |
 | 콜백 헤더 | `<모듈>_Cbk.h` | `Com_Cbk.h` |
 | 공개 함수 | `<모듈>_<동사><대상>` | `Can_Write()`, `Dem_ReportEvent()`, `NvM_WriteBlock()` |
@@ -187,9 +188,9 @@ typedef uint8 Std_ReturnType;
 
 - `.ioc`와 CubeMX 생성물은 `Target/stm32/`에만 둡니다.
 - CubeMX 생성 옵션
-  - Project Manager → Code Generator → "Generate peripheral initialization as a pair of '.c/.h' files per peripheral"은 **끕니다**.
-    - 켜면 CubeMX가 `can.h`, `i2c.h`를 만듭니다. Windows는 파일 이름의 대소문자를 구분하지 않아 `Mcal/Can.h`, `Mcal/I2c.h`와 충돌합니다.
-    - 주변장치 초기화와 핸들(`hcan`, `hi2c1`)은 `main.c`에 생기고, `Mcal/stm32/`에서 `extern`으로 선언해 씁니다.
+  - Project Manager → Code Generator → "Generate peripheral initialization as a pair of '.c/.h' files per peripheral"을 켭니다.
+    - CubeMX가 `can.c/h`, `i2c.c/h`처럼 주변장치마다 파일을 만들고, `Mcal/stm32/`는 `can.h`를 포함해 핸들(`hcan`)을 씁니다.
+    - Windows는 파일 이름의 대소문자를 구분하지 않아 `can.h`와 `Can.h`를 같은 파일로 봅니다. 그래서 MCAL 파일은 `Mcal_` 접두어를 붙입니다(4절). 함수 이름(`Can_Write`)은 그대로입니다.
   - Toolchain은 CMake로 하고, 팀이 같은 값을 씁니다.
 - 빌드와 IDE는 `firmware/CMakeLists.txt`를 기준으로 합니다(CLion에서 `firmware/` 폴더를 엽니다).
   - 프리셋 `stm32-debug`, `stm32-release`가 CubeMX 생성 CMake(`cmake/stm32cubemx`)를 포함해 `agv_ecu.elf`를 만듭니다.

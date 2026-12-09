@@ -1,15 +1,15 @@
 /*
  * Can — CAN 컨트롤러 드라이버 (MCAL)
  *
- * 보드용(Mcal/stm32/Can.c)과 PC용(Mcal/host/Can.c)이 이 헤더 하나를 함께 씁니다.
+ * 보드용(Mcal/stm32/Mcal_Can.c)과 PC용(Mcal/host/Mcal_Can.c)이 이 헤더 하나를 함께 씁니다.
  * - 보드용: bxCAN HAL, 수신 FIFO0 인터럽트
  * - PC용 : SocketCAN vcan0
  *
  * 수신한 프레임은 Com_RxIndication()(Bsw/Com/Com_Cbk.h)으로 위층에 넘깁니다.
  * 신호 해석, CAN ID 판단은 하지 않습니다.
  */
-#ifndef CAN_H
-#define CAN_H
+#ifndef MCAL_CAN_H
+#define MCAL_CAN_H
 
 #include "Std_Types.h"
 
@@ -41,4 +41,4 @@ void Can_MainFunction_Read(void);
 /* 버스오프 여부 확인 (TRUE: 버스오프 상태) */
 boolean Can_IsBusOff(void);
 
-#endif /* CAN_H */
+#endif /* MCAL_CAN_H */

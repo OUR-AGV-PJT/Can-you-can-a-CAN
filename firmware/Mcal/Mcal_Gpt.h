@@ -8,8 +8,8 @@
  * 값은 약 49.7일마다 0으로 돌아갑니다. 경과 시간은 반드시 뺄셈으로 구합니다.
  *   예) elapsed = Gpt_GetTickMs() - startMs;
  */
-#ifndef GPT_H
-#define GPT_H
+#ifndef MCAL_GPT_H
+#define MCAL_GPT_H
 
 #include "Std_Types.h"
 
@@ -20,4 +20,4 @@ void Gpt_Init(void);
 /* 부팅 후 경과 시간 (ms) */
 uint32 Gpt_GetTickMs(void);
 
-#endif /* GPT_H */
+#endif /* MCAL_GPT_H */

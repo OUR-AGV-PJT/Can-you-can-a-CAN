@@ -11,7 +11,7 @@
 #include <unistd.h>
 #include <linux/can.h>
 #include <linux/can/raw.h>
-#include "Can.h"
+#include "Mcal_Can.h"
 #include "Com_Cbk.h"
 
 #define CAN_HOST_DEFAULT_IF		"vcan0"		// 기본 인터페이스 (환경 변수 ECU_CAN_IF로 바꿈)
