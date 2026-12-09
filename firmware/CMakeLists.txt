@@ -72,11 +72,16 @@ elseif(FW_TARGET STREQUAL "host")
 
 	add_compile_options(-Wall -Wextra)
 
+	# 공통 층(Common, App, Rte, Bsw, Config) 전체를 PC 컴파일러로 빌드
+	# Windows에서도 모든 공통 파일이 타겟에 속하고 컴파일 오류를 바로 확인할 수 있게 함
+	add_library(fw_core STATIC ${FW_SHARED_FILES})
+	target_include_directories(fw_core PUBLIC ${FW_INCLUDE_DIRS})
+
 	# PC용 ECU 실행 파일 (SocketCAN이 필요해 Linux·WSL에서만 빌드)
 	if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 		file(GLOB_RECURSE FW_MCAL_HOST_SRC CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/Mcal/host/*.c)
-		add_executable(ecu_sim ${FW_SHARED_FILES} ${FW_MCAL_HOST_SRC} Target/host/main.c)
-		target_include_directories(ecu_sim PRIVATE ${FW_INCLUDE_DIRS})
+		add_executable(ecu_sim ${FW_MCAL_HOST_SRC} Target/host/main.c)
+		target_link_libraries(ecu_sim fw_core)
 	else()
 		message(STATUS "ecu_sim은 Linux(WSL)에서만 빌드합니다. 지금은 단위 테스트만 빌드합니다.")
 	endif()
