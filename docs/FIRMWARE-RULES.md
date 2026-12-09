@@ -29,7 +29,7 @@ STM32 HAL / 하드웨어
 
 ```
 firmware/
-├── Common/                 # 모든 층이 쓰는 공통 타입 (Std_Types.h)
+├── Common/                 # 모든 층이 쓰는 공통 타입 (Std_Types.h, Platform_Types.h, Compiler.h)
 ├── App/                    # 기능 모듈(SWC): SafetyMgr, DriveCtrl, Monitor, LogMgr
 ├── Rte/                    # Rte.h, Rte.c
 ├── Bsw/
@@ -115,7 +115,15 @@ AUTOSAR 방식대로 **모듈 이름을 접두어**로 붙입니다.
 
 ## 5. 공통 타입
 
-`Common/Std_Types.h`에 정의하고 모든 층에서 씁니다.
+AUTOSAR 구조대로 세 파일로 나누고, 모듈은 `Std_Types.h` 하나만 포함합니다.
+
+| 파일 | 내용 | 바뀌는 경우 |
+|---|---|---|
+| `Platform_Types.h` | `uint8`~`sint32`, `float32`, `boolean`, `TRUE`/`FALSE`, CPU 정보 | 칩이 바뀔 때 |
+| `Compiler.h` | `NULL_PTR`, `INLINE`, `COMPILER_UNUSED` | 컴파일러가 바뀔 때 |
+| `Std_Types.h` | `Std_ReturnType`, `E_OK`/`E_NOT_OK`, `STD_ON`/`STD_OFF` (위 두 파일 포함) | 거의 바뀌지 않음 |
+
+핵심 정의는 아래와 같습니다.
 
 ```c
 #include <stdint.h>
