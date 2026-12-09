@@ -21,7 +21,8 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "Gpt.h"
+#include "Os.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -98,7 +99,10 @@ int main(void)
   MX_CAN_Init();
   MX_I2C1_Init();
   /* USER CODE BEGIN 2 */
-
+  /* 우리 계층 초기화 후 스케줄러 시작 (돌아오지 않음) */
+  Gpt_Init();
+  Os_Init();
+  Os_Start();
   /* USER CODE END 2 */
 
   /* Infinite loop */
