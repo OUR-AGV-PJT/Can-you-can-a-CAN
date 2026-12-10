@@ -10,7 +10,8 @@
 | 주요 기술 | CAN 통신, AUTOSAR식 계층 펌웨어, I2C 모터 제어, 페일세이프, 고장 진단(UDS), 블루투스(BLE), 주행 로그, 리눅스 문자 디바이스 드라이버 |
 | 개발 언어 | C (STM32 펌웨어, Jetson CAN 데몬, 리눅스 커널 모듈), Python (Jetson 인식·판단) |
 | 문서 작성일 | 2026-11-28 |
-| 최종 수정일 | 2026-11-30 |
+| 최종 수정일 | 2026-12-10 |
+| 확장 기획 | **SayPark (말하는 대로)**: Raspberry Pi 5를 세 번째 CAN 노드로 추가해 음성으로 목적지 칸을 지시 → [docs/SAYPARK.md](docs/SAYPARK.md) |
 
 ---
 
@@ -107,6 +108,10 @@
 | F12 | Jetson CAN 게이트웨이 | Jetson | 인식·판단 결과의 CAN 명령 변환 |
 | F13 | 검증 체계 | 개발 환경 | 단위 테스트, 정적 분석, 커버리지, CI |
 | F14 | 차량 상태 드라이버 (`/dev/agv`) | Jetson 커널 | CAN 상태 메시지를 문자 디바이스로 제공 |
+| F15 | (확장) Pi 5 CAN 노드 | Pi 5 + 전체 | Pi 5를 CAN에 연결, Pi 하트비트, 정지 요청 경로 ([SAYPARK.md](docs/SAYPARK.md)) |
+| F16 | (확장) 음성 명령 | Pi 5 | STT → agv-qwen3 명령 해석 → TTS 안내 |
+| F17 | (확장) 색 칸 인식 | Pi 5 | Pi 카메라로 바닥 색 칸·번호 인식, `SLOT_STATUS` 송신 |
+| F18 | (확장) 목표 칸 주행 | Jetson | 선 따라가기와 칸 정보를 결합해 목표 칸 정지·회피 |
 
 ---
 
@@ -618,6 +623,7 @@ flowchart TB
 | Jetson Nano | 카메라 인식, 주행 판단, 로봇팔 제어, 하트비트 송신, 주행 로그 저장 | 중앙 컴퓨터 (ADAS 제어기) |
 | STM32 | 모터 I2C 제어, 비상정지, 페일세이프, 고장 진단, 최근 상태 보관 | 구동 제어기 (인버터 / 모터 제어기) |
 | 진단 PC | 블루투스로 고장코드 조회·삭제, 고장 해제 요청 | 정비소 진단기 |
+| Raspberry Pi 5 (확장, SayPark) | STT·LLM 명령 해석·색 칸 인식·TTS, Pi 하트비트. 모터 명령은 보내지 않고 정지 요청만 가능 | 인포테인먼트 + 보조 인지 제어기 |
 
 ### 4.3 전원 구성
 
@@ -656,6 +662,7 @@ flowchart LR
 
 - **버스 부하**: 주기 메시지는 초당 약 300개이며, 500kbps에서 최대 약 3,800개/초를 보낼 수 있어 **부하는 약 8%** 로 예상합니다.
 - **롤링 카운터**: 같은 명령이 반복될 때도 메시지가 실제로 새로 도착했는지 확인하는 데 사용합니다.
+- **확장 계획**: SayPark에서 Pi 5용 메시지(0x111 `PI_STOP_REQUEST`, 0x180 `NAV_GOAL`, 0x190 `SLOT_STATUS`, 0x1A0 `NAV_STATUS`, 0x480 `PI_HEARTBEAT`, 0x490 `VOICE_STATE`)를 추가할 예정입니다. 아직 DBC에는 반영하지 않았습니다 → [docs/SAYPARK.md 5장](docs/SAYPARK.md#5-can-메시지-추가-계획)
 
 ### 4.5 처리 주기와 위치
 
@@ -917,7 +924,7 @@ sequenceDiagram
 
 ```
 agv_boost_pjt/
-├── docs/                  # 기획서, 요구사항, 설계 문서
+├── docs/                  # 기획서, 요구사항, 설계 문서 (SAYPARK.md: 확장 기획)
 ├── can/
 │   └── control.dbc        # CAN 메시지 정의 (단일 기준)
 ├── firmware/              # STM32 (C)
@@ -960,8 +967,14 @@ agv_boost_pjt/
 | 3단계 | 기록·저장, Jetson 시스템 SW | F11, F12(2차), F14 | 없음 |
 | 4단계 | 자율주행 통합 | 선 따라가기, 표지판 정지, 거리 유지 | 없음 |
 | 상시 | 검증 | F13 | 없음 |
+| 5단계 (확장) | Pi 5 노드 준비 | F15, DBC 확장 | Pi 5·Pi 카메라·마이크·스피커·CAN 인터페이스 추가 |
+| 6단계 (확장) | 음성 파이프라인 | F16 | 없음 |
+| 7단계 (확장) | 색 칸 인식 | F17 | 없음 |
+| 8단계 (확장) | 통합 시연 | F18 | 없음 |
 
 3주 일정(WBS)은 하드웨어 준비 전에 SW를 가상 CAN(SIL)으로 먼저 완성하고 3주차에 실물로 옮기는 순서로 진행합니다. 세부 작업과 커밋으로 진행 상태를 갱신하는 방법은 [docs/WBS.md](docs/WBS.md)에 정리했습니다.
+
+5~8단계(SayPark 확장)는 WBS W4(4.0~4.4)로 관리하며, 일정과 담당은 4.0에서 정합니다. 세부 기획은 [docs/SAYPARK.md](docs/SAYPARK.md)에 있습니다.
 
 ---
 
@@ -983,6 +996,7 @@ agv_boost_pjt/
 | 블루투스 진단 인증 | 모듈 펌웨어의 페어링 지원과 별도 인증 방식 검토 | 고장코드 삭제·고장 해제 보안 |
 | Jetson 저장 공간 | `df -h`로 남은 용량 확인 | 로그 파일 크기와 보관 한도 |
 | STM32 핀 배치 | CubeMX 충돌 검사 | 4.6절 예시안 확정 |
+| SayPark 확장 일정·담당·부품 | [SAYPARK.md 10장](docs/SAYPARK.md#10-미확정-사항과-검토-필요-사항) | W4 범위 |
 
 ---
 
@@ -996,3 +1010,4 @@ agv_boost_pjt/
 - CANable 안내: https://canable.io/getting-started.html
 - Innomaker USB2CAN 자료: https://github.com/INNO-MAKER/usb2can
 - HM-10 자료: https://www.martyncurrey.com/?p=4463
+- SayPark 확장 참고 자료: [docs/SAYPARK.md 11장](docs/SAYPARK.md#11-참고-자료)
