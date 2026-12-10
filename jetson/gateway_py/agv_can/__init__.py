@@ -13,3 +13,5 @@ __all__ = [
     "offset_from_pixel", "DriveMode", "EcuState", "EstopCause", "JetsonState", "StopReason",
     "load_db", "find_dbc", "value_name",
 ]
+from .robot import CanRobot  # noqa: E402
+__all__.append("CanRobot")
