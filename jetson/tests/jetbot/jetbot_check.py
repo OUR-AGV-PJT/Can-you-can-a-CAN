@@ -63,6 +63,11 @@ class Results(object):
         print("  [{}] {} {}".format("PASS" if ok else "FAIL", item, measured))
         return ok
 
+    def skip(self, item, reason):
+        """확인할 수 없었던 항목 (통과로 세지 않음)"""
+        self.rows.append((item, "건너뜀", reason))
+        print("  [건너뜀] {} {}".format(item, reason))
+
 
 class Sim(object):
     def __init__(self, exe, ifname, work):
@@ -114,8 +119,14 @@ class Perception(object):
             self.model = self.model.to(self.device).eval()
             self.model_angle = payload.get("angle")
             self.predict = predict
+            # 첫 추론은 CUDA 초기화로 수 초 걸리므로 미리 한 번 돌리고 시간 통계에서 뺌
+            import numpy as np
+            t0 = time.monotonic()
+            predict(self.model, self.device, np.zeros((224, 224, 3), dtype="uint8"))
+            self.warmup_ms = (time.monotonic() - t0) * 1000.0
         else:
             self.model_angle = None
+            self.warmup_ms = 0.0
 
     def __call__(self, frame):
         t0 = time.monotonic()
@@ -184,6 +195,13 @@ def main():
     args = ap.parse_args()
     utf8_stdio()
 
+    try:
+        import socket
+        socket.if_nametoindex(args.ifname)          # 지금 네트워크에 인터페이스가 있는지
+    except OSError:
+        print("{0} 없음 (재부팅하면 사라짐). 호스트에서:\n"
+              "  sudo modprobe vcan; sudo ip link add dev {0} type vcan; sudo ip link set up {0}".format(args.ifname))
+        return 2
     if not os.path.exists(args.ecu_sim):
         print("ecu_sim 없음: 호스트에서 sh jetson/tests/jetbot/build_ecu_sim.sh")
         return 2
@@ -273,16 +291,17 @@ def main():
         run_loop(args.seconds, sample)
         frames_n = len(perception.infer_ms)
         res.check("카메라 프레임 처리", frames_n > args.seconds * 3, "{}프레임".format(frames_n))
-        res.check("추론 시간", True, "평균 {:.1f}ms, 99% {:.1f}ms".format(
-            sum(perception.infer_ms) / max(1, frames_n), percentile(perception.infer_ms, 0.99)))
+        res.check("추론 시간 (첫 추론 제외)", True, "평균 {:.1f}ms, 99% {:.1f}ms, 최대 {:.1f}ms / 첫 추론 {:.0f}ms".format(
+            sum(perception.infer_ms) / max(1, frames_n), percentile(perception.infer_ms, 0.99),
+            max(perception.infer_ms or [0.0]), perception.warmup_ms))
         steady = [p for p in pairs if p[2] is not None and (p[0], p[1]) != (0, 0)]
         match = [p for p in steady if abs(p[0] - p[2][0]) <= 1 and abs(p[1] - p[2][1]) <= 1]
         if steady:
             res.check("Controller 명령 = MOTOR_STATUS (0이 아닌 명령이 0.3초 이상 같을 때)",
                       len(match) >= 0.9 * len(steady), "{}/{}".format(len(match), len(steady)))
         else:
-            res.check("Controller 명령 = MOTOR_STATUS", frames.camera is not None,
-                      "0이 아닌 지속 명령 없음 — 카메라에 테이프가 안 보임? (Controller 상태: {})".format(states))
+            res.skip("Controller 명령 = MOTOR_STATUS",
+                     "0이 아닌 지속 명령 없음 — 카메라에 테이프가 안 보임? (Controller 상태: {})".format(states))
 
         print("== 3. 장애물 주입")
         sim.inject({"distance_mm": 100})
@@ -338,6 +357,7 @@ def main():
     res.check("수신 카운터 손실 0", lost == 0, "{}".format(lost))
 
     passed = sum(1 for r in res.rows if r[1] == "PASS")
+    judged = sum(1 for r in res.rows if r[1] != "건너뜀")
     report = os.path.join(args.out, "{}_jetbot_check.md".format(stamp))
     with open(report, "w", encoding="utf-8") as f:
         f.write("# jetbot 실기 CAN 통합 점검 ({:%Y-%m-%d %H:%M})\n\n".format(started))
@@ -345,7 +365,8 @@ def main():
         f.write("- 구성: 카메라 → PJT08 predict·Controller(원본) → CanRobot → {} → ecu_sim\n".format(args.ifname))
         f.write("- 카메라: {}, 모델: {} (학습 각도 {}, 판단 결과는 의미 없음)\n".format(
             "끔" if args.no_camera else "켬", model_path or "없음(테이프 검출만)", perception.model_angle))
-        f.write("- 결과: {}/{} 통과\n".format(passed, len(res.rows)))
+        f.write("- 결과: {}/{} 통과{}\n".format(passed, judged, "" if judged == len(res.rows)
+                                                 else ", 건너뜀 {}".format(len(res.rows) - judged)))
         f.write("- CAN 로그: `{}`\n\n".format(log_name))
         f.write("| 항목 | 결과 | 측정값 |\n|---|---|---|\n")
         for item, r, m in res.rows:
@@ -354,8 +375,9 @@ def main():
         f.write("\n## 게이트웨이 통계\n\n- 송신: {}\n- Controller 상태별 프레임: {}\n".format(tx, states))
         for name, s in sorted(rx.items()):
             f.write("- {}: {}개, 손실 {}, 반복 {}\n".format(name, s["count"], s["lost"], s["repeat"]))
-    print("\n결과 {}/{} 통과 → {}".format(passed, len(res.rows), report))
-    return 0 if passed == len(res.rows) else 1
+    print("\n결과 {}/{} 통과{} → {}".format(passed, judged, "" if judged == len(res.rows)
+                                         else ", 건너뜀 {}".format(len(res.rows) - judged), report))
+    return 0 if passed == judged else 1
 
 
 if __name__ == "__main__":
