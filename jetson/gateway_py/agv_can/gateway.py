@@ -34,6 +34,7 @@ log = logging.getLogger("agv_can.gateway")
 PERIOD_S = 0.02             # 하트비트·DRIVE_CMD 주기 (DBC GenMsgCycleTime 20ms)
 CMD_TIMEOUT_S = 0.3         # 판단 로직이 이 시간 동안 명령을 안 주면 STOP
 SHUTDOWN_STOP_FRAMES = 3    # 종료할 때 STOP 명령을 몇 번 보내고 멈출지
+CLAMP_WARN_INTERVAL_S = 5.0 # 값 잘림 경고 간격
 
 
 def clamp(value, low=-100, high=100):
@@ -49,6 +50,8 @@ class TxStats(object):
         self.max_interval = 0.0
         self.send_errors = 0
         self.cmd_timeouts = 0
+        self.clamped = 0                # 명령 값이 ±100을 넘어 잘린 횟수
+        self.cmd_gap_max = 0.0          # 판단 로직의 set_drive() 호출 간격 최댓값 (초)
         self._last = None
 
     def tick(self, now, period):
@@ -63,7 +66,8 @@ class TxStats(object):
     def as_dict(self):
         return {"frames": self.frames, "overruns": self.overruns,
                 "max_interval_ms": round(self.max_interval * 1000, 1),
-                "send_errors": self.send_errors, "cmd_timeouts": self.cmd_timeouts}
+                "send_errors": self.send_errors, "cmd_timeouts": self.cmd_timeouts,
+                "clamped": self.clamped, "cmd_gap_max_ms": round(self.cmd_gap_max * 1000, 1)}
 
 
 class CanGateway(object):
@@ -105,6 +109,7 @@ class CanGateway(object):
         self._stop_counter = 0
         self._last_sent = None          # 마지막으로 보낸 (speed, steer, mode, jetson_state)
         self._expired = False           # 직전 송신 때 명령 시간 초과였는지
+        self._last_clamp_warn = None
 
         self._estop_seen = (False, EstopCause.NONE)
         self._link_alive = None
@@ -156,12 +161,26 @@ class CanGateway(object):
 
     # ================================================================ 명령 입력 (판단 로직이 호출)
     def set_drive(self, speed, steer, mode=DriveMode.LANE_KEEP):
-        """목표 출력(%, +전진), 조향량(%, +오른쪽), 주행 모드. 매 판단 주기마다 호출합니다."""
+        """목표 출력(%, +전진), 조향량(%, +오른쪽), 주행 모드. 매 판단 주기마다 호출합니다.
+
+        ±100을 넘는 값은 잘라서 보내고, 잘린 횟수를 tx_stats.clamped에 세며 5초에 한 번 경고합니다.
+        호출 간격 최댓값은 tx_stats.cmd_gap_max에 남깁니다(모델이 느려졌는지 확인용).
+        """
+        now = time.monotonic()
+        c_speed, c_steer = clamp(speed), clamp(steer)
+        if c_speed != int(round(speed)) or c_steer != int(round(steer)):
+            self.tx_stats.clamped += 1
+            if self._last_clamp_warn is None or now - self._last_clamp_warn >= CLAMP_WARN_INTERVAL_S:
+                self._last_clamp_warn = now
+                log.warning("명령 값이 범위를 넘어 잘림: 출력 %.0f→%d, 조향 %.0f→%d (누적 %d회)",
+                            speed, c_speed, steer, c_steer, self.tx_stats.clamped)
         with self._lock:
-            self._speed = clamp(speed)
-            self._steer = clamp(steer)
+            if self._cmd_time is not None:
+                self.tx_stats.cmd_gap_max = max(self.tx_stats.cmd_gap_max, now - self._cmd_time)
+            self._speed = c_speed
+            self._steer = c_steer
             self._mode = int(mode)
-            self._cmd_time = time.monotonic()
+            self._cmd_time = now
 
     def stop_drive(self):
         """STOP 명령. 비상정지 원인이 해소된 뒤 STOP을 보내면 STM32가 비상정지를 해제합니다(README 5.3)."""

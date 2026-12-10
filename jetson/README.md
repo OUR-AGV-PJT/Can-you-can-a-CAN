@@ -65,6 +65,7 @@ gw.state.estop()            # (활성, 원인)
 gw.state.front_distance_mm()  # 0(측정 실패)이면 None
 gw.state.ecu_state()        # EcuState, ECU_STATUS가 300ms 끊기면 None
 gw.state.ready_to_drive()   # NORMAL이고 비상정지 아님
+gw.tx_stats.as_dict()       # 송신 주기, 시간 초과·값 잘림 횟수, 판단 호출 간격 최댓값(cmd_gap_max_ms)
 gw.stop()
 ```
 
@@ -75,8 +76,16 @@ gw.stop()
 | 판단 로직이 0.3초 동안 `set_drive()`를 안 부름 | DRIVE_CMD 출력·조향 0, JetsonState DEGRADED (모드는 유지) | 모터 0. 비상정지 중이었다면 그대로 유지 |
 | 게이트웨이 프로세스가 멈춤 | 하트비트 끊김 | 200ms 뒤 ESTOP(HEARTBEAT_TIMEOUT) |
 | ECU_STATUS가 300ms 끊김 | `on_stm32_link(False)` 콜백, AutoDriver는 STOP 송신 | (응답 없음) |
-| 명령 값이 ±100을 넘음 | ±100으로 잘라 송신 | — |
+| 명령 값이 ±100을 넘음 | ±100으로 잘라 송신, `tx_stats.clamped`에 세고 5초마다 경고 | — |
+| 같은 프로세스에서 `jetbot.Robot()`·`Adafruit_MotorHAT` 생성 | `CanRobot`이 막아 `MotorHatBlocked` 오류 | PCA9685 리셋 방지 |
+| 다른 프로세스가 `/dev/i2c-1`을 열고 있음 | `CanRobot` 시작 때 경고 (pid, 명령줄) | I2C 충돌 위험 (#72) |
 | `gw.stop()` | STOP 3번 보내고 송신 중단 | 하트비트 끊김으로 정지 유지 |
+
+### AI 쪽을 바꿀 때 확인할 것
+
+- 모델이 느려져 판단 간격이 길어지면 `gw.tx_stats.cmd_gap_max_ms`가 커집니다. 0.3초(CanRobot은 0.4초)를 넘으면 게이트웨이가 출력 0을 보내 차가 가다 서다 합니다. `CanRobot(cmd_timeout=...)`으로 늘리되 STM32 하트비트 기준 200ms와는 별개입니다.
+- 새 제어기가 더 큰 출력·급회전을 내면 `tx_stats.clamped`가 늘어납니다. 제자리 회전은 바퀴당 ±50%, 바퀴 출력은 펌웨어에서 80%가 한계입니다.
+- 무거운 모델로 바꾼 뒤에는 `jetson/tests/hb_jitter.py`를 실제 인식과 함께 다시 돌려 하트비트 주기를 확인합니다.
 
 ### 비상정지 뒤 재출발 (AutoDriver)
 
@@ -148,7 +157,7 @@ python3 jetson/tests/hb_jitter.py --seconds 10 --fsync --flush-sec 0.05 --cpu 4 
 
 | 시험 | 내용 | 결과 |
 |---|---|---|
-| 단위 시험 33개 | 송신 주기·카운터, 값 자르기, 명령 시간 초과, 정지 요청, 상태 해석, 링크 끊김, LOG_DATA, 선 따라가기, 표지판, 해제 판단, 로거 | 통과 (python-can 4.6 / 3.3.4) |
+| 단위 시험 36개 | 송신 주기·카운터, 값 자르기, 명령 시간 초과, 정지 요청, 상태 해석, 링크 끊김, LOG_DATA, 선 따라가기, 표지판, 해제 판단, 로거 | 통과 (python-can 4.6 / 3.3.4) |
 | SIL G1~G6 | 정상 주행, 표지판 정지·자동 재출발, 장애물, 판단 멈춤(+그 사이 장애물), 하트비트 끊김, STM32 재시작 | 결과: `docs/results/sil/*_gateway.md` |
 | 하트비트 주기 | 로거 fsync + CPU 전체 + 디스크 부하에서 최대 28ms (기준 200ms) | `docs/results/sil/2026-12-10_hb_jitter.md` |
 

@@ -55,6 +55,17 @@ def test_command_is_clamped(make_gw, stm32):
     gw.start()
     drv = frames_of(stm32.collect(0.1), dbc.DRIVE_CMD)
     assert (drv[-1][1]["TargetSpeed"], drv[-1][1]["Steering"]) == (100, -100)
+    gw.set_drive(99.6, -40, DriveMode.MANUAL)       # 범위 안 (반올림 100)
+    assert gw.tx_stats.clamped == 1                  # 잘린 횟수만 셈
+
+
+def test_command_gap_recorded(make_gw):
+    gw = make_gw()
+    gw.set_drive(10, 0)
+    time.sleep(0.12)                                 # 느린 판단 한 번
+    gw.set_drive(10, 0)
+    assert 0.11 <= gw.tx_stats.cmd_gap_max < 0.2
+    assert gw.tx_stats.as_dict()["cmd_gap_max_ms"] >= 110
 
 
 def test_no_command_yet_sends_stop(make_gw, stm32):
