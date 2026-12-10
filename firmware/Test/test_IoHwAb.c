@@ -150,33 +150,38 @@ void tearDown(void)
 }
 
 
-/* 시작: 잠자기 → 주파수(3) → 자동 증가로 깨움 → 전체 끔 → 양쪽 브레이크 */
+/* 시작: 잠자기 → 주파수(3) → 자동 증가로 깨움 → 전체 끔 → 양쪽 정지 (채널 0~3 모두 0) */
 static void test_init_sequence_stops_motors(void)
 {
 	TEST_ASSERT_EQUAL_HEX8(0x10u, fake_pcaMode1History[0]);
 	TEST_ASSERT_EQUAL_HEX8(0x20u, fake_pcaMode1History[1]);
 	TEST_ASSERT_EQUAL_UINT8(IOHWAB_PCA9685_PRESCALE, fake_pca[PCA_PRESCALE]);
 	TEST_ASSERT_EQUAL_HEX8(FULL_BIT, fake_pca[PCA_ALL_OFF_H]);
-	TEST_ASSERT_EQUAL_UINT16(0u, pca_duty(IOHWAB_LEFT_PWM_CH));
-	TEST_ASSERT_EQUAL_UINT16(4095u, pca_duty(IOHWAB_LEFT_IN1_CH));
-	TEST_ASSERT_EQUAL_UINT16(4095u, pca_duty(IOHWAB_LEFT_IN2_CH));
+	TEST_ASSERT_EQUAL_UINT16(0u, pca_duty(IOHWAB_LEFT_A_CH));
+	TEST_ASSERT_EQUAL_UINT16(0u, pca_duty(IOHWAB_LEFT_B_CH));
+	TEST_ASSERT_EQUAL_UINT16(0u, pca_duty(IOHWAB_RIGHT_A_CH));
+	TEST_ASSERT_EQUAL_UINT16(0u, pca_duty(IOHWAB_RIGHT_B_CH));
 	TEST_ASSERT_TRUE(IoHwAb_IsMotorStopped());
 }
 
 
-/* 전진 50%: IN1 켬, IN2 끔, PWM 2047 / 후진 -25%: IN1 끔, IN2 켬, PWM 1023 */
+/* Jetson motor.py와 같은 채널: 왼쪽 전진 50% → 채널1 2047·채널0 0 / 오른쪽 후진 25% → 채널2 0·채널3 1023 */
 static void test_forward_reverse_registers(void)
 {
 	TEST_ASSERT_EQUAL_UINT8(E_OK, IoHwAb_SetMotorOutput(50, -25));
 
-	TEST_ASSERT_EQUAL_UINT16(4095u, pca_duty(IOHWAB_LEFT_IN1_CH));
-	TEST_ASSERT_EQUAL_UINT16(0u, pca_duty(IOHWAB_LEFT_IN2_CH));
-	TEST_ASSERT_EQUAL_UINT16(2047u, pca_duty(IOHWAB_LEFT_PWM_CH));
-
-	TEST_ASSERT_EQUAL_UINT16(0u, pca_duty(IOHWAB_RIGHT_IN1_CH));
-	TEST_ASSERT_EQUAL_UINT16(4095u, pca_duty(IOHWAB_RIGHT_IN2_CH));
-	TEST_ASSERT_EQUAL_UINT16(1023u, pca_duty(IOHWAB_RIGHT_PWM_CH));
+	TEST_ASSERT_EQUAL_UINT16(2047u, pca_duty(1u));
+	TEST_ASSERT_EQUAL_UINT16(0u, pca_duty(0u));
+	TEST_ASSERT_EQUAL_UINT16(0u, pca_duty(2u));
+	TEST_ASSERT_EQUAL_UINT16(1023u, pca_duty(3u));
 	TEST_ASSERT_FALSE(IoHwAb_IsMotorStopped());
+
+	/* 다시 0%: 네 채널 모두 0 */
+	TEST_ASSERT_EQUAL_UINT8(E_OK, IoHwAb_SetMotorOutput(0, 0));
+	TEST_ASSERT_EQUAL_UINT16(0u, pca_duty(0u));
+	TEST_ASSERT_EQUAL_UINT16(0u, pca_duty(1u));
+	TEST_ASSERT_EQUAL_UINT16(0u, pca_duty(2u));
+	TEST_ASSERT_EQUAL_UINT16(0u, pca_duty(3u));
 }
 
 
@@ -190,7 +195,7 @@ static void test_write_only_on_change(void)
 	(void)IoHwAb_SetMotorOutput(30, 30);
 	TEST_ASSERT_EQUAL_UINT32(before, fake_pcaWriteCount);
 	(void)IoHwAb_SetMotorOutput(30, 31);
-	TEST_ASSERT_EQUAL_UINT32(before + 3u, fake_pcaWriteCount);	// 오른쪽 모터 3채널만
+	TEST_ASSERT_EQUAL_UINT32(before + 2u, fake_pcaWriteCount);	// 오른쪽 모터 2채널만
 }
 
 
@@ -204,7 +209,7 @@ static void test_failure_then_rewrite(void)
 	fake_pcaFail = FALSE;
 	before = fake_pcaWriteCount;
 	TEST_ASSERT_EQUAL_UINT8(E_OK, IoHwAb_SetMotorOutput(20, 20));
-	TEST_ASSERT_EQUAL_UINT32(before + 6u, fake_pcaWriteCount);
+	TEST_ASSERT_EQUAL_UINT32(before + 4u, fake_pcaWriteCount);
 }
 
 

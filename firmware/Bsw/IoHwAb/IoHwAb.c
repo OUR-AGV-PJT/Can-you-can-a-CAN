@@ -11,16 +11,15 @@
 
 /* 모터 한 개의 채널 배치 */
 typedef struct {
-	uint8	pwmCh;
-	uint8	in1Ch;
-	uint8	in2Ch;
+	uint8	aCh;		// 전진 PWM 채널
+	uint8	bCh;		// 후진 PWM 채널
 	boolean	invert;
 } iohwab_MotorCfgType;
 
 // iohwab_motorCfg[i] : 0 왼쪽, 1 오른쪽 모터의 채널
 static const iohwab_MotorCfgType iohwab_motorCfg[2] = {
-	{ IOHWAB_LEFT_PWM_CH,  IOHWAB_LEFT_IN1_CH,  IOHWAB_LEFT_IN2_CH,  (IOHWAB_LEFT_INVERT != 0u) },
-	{ IOHWAB_RIGHT_PWM_CH, IOHWAB_RIGHT_IN1_CH, IOHWAB_RIGHT_IN2_CH, (IOHWAB_RIGHT_INVERT != 0u) },
+	{ IOHWAB_LEFT_A_CH,  IOHWAB_LEFT_B_CH,  (IOHWAB_LEFT_INVERT != 0u) },
+	{ IOHWAB_RIGHT_A_CH, IOHWAB_RIGHT_B_CH, (IOHWAB_RIGHT_INVERT != 0u) },
 };
 
 // iohwab_appliedPct[i] : i번 모터에 마지막으로 적용된 출력 (%)
@@ -37,25 +36,18 @@ static IoHwAb_ImuDataType iohwab_imu;	// 최근 IMU 값
 static boolean iohwab_imuValid;			// IMU 값을 한 번이라도 읽었는지
 
 
-/* 모터 한 개를 출력 %로 설정: 방향 핀 2개 + PWM */
+/* 모터 한 개를 출력 %로 설정: 전진은 A, 후진은 B 채널에 듀티 (Jetson motor.py와 같은 방식) */
 static Std_ReturnType iohwab_drive_motor(const iohwab_MotorCfgType *cfg, sint8 pct)
 {
 	sint16 value = (cfg->invert == TRUE) ? (sint16)(-pct) : (sint16)pct;
+	uint16 duty = (uint16)(((uint32)((value > 0) ? value : -value) * PCA9685_PWM_MAX) / IOHWAB_PERCENT_MAX);
+	uint8 onCh = (value > 0) ? cfg->aCh : cfg->bCh;		// 듀티를 넣을 채널
+	uint8 offCh = (value > 0) ? cfg->bCh : cfg->aCh;	// 0으로 둘 채널
 	Std_ReturnType ret = E_OK;
 
-	/* 0이면 두 방향 핀을 모두 켜 TB6612 단락 브레이크, 아니면 방향에 따라 한쪽만 켬 */
-	if (value == 0) {
-		ret |= Pca9685_SetDuty(IOHWAB_PCA9685_ADDR, cfg->pwmCh, 0u);
-		ret |= Pca9685_SetDuty(IOHWAB_PCA9685_ADDR, cfg->in1Ch, PCA9685_PWM_MAX);
-		ret |= Pca9685_SetDuty(IOHWAB_PCA9685_ADDR, cfg->in2Ch, PCA9685_PWM_MAX);
-	}
-	else {
-		uint16 duty = (uint16)(((uint32)((value > 0) ? value : -value) * PCA9685_PWM_MAX) / IOHWAB_PERCENT_MAX);
-
-		ret |= Pca9685_SetDuty(IOHWAB_PCA9685_ADDR, cfg->in1Ch, (value > 0) ? PCA9685_PWM_MAX : 0u);
-		ret |= Pca9685_SetDuty(IOHWAB_PCA9685_ADDR, cfg->in2Ch, (value > 0) ? 0u : PCA9685_PWM_MAX);
-		ret |= Pca9685_SetDuty(IOHWAB_PCA9685_ADDR, cfg->pwmCh, duty);
-	}
+	/* 끌 쪽을 먼저 0으로 써서 두 채널이 동시에 켜지는 순간을 없앰, 0%면 두 채널 모두 0 */
+	ret |= Pca9685_SetDuty(IOHWAB_PCA9685_ADDR, offCh, 0u);
+	ret |= Pca9685_SetDuty(IOHWAB_PCA9685_ADDR, onCh, duty);
 	return (ret == E_OK) ? E_OK : E_NOT_OK;
 }
 
