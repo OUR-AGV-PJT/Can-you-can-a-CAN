@@ -36,6 +36,7 @@ sys.path.insert(0, os.path.join(JETSON, "logger"))
 from agv_can import (AutoDriver, CanGateway, DriveMode, EcuState, EstopCause,  # noqa: E402
                      LineFollowPolicy, Perception, StopSignHandler, value_name)
 import cycle_stats  # noqa: E402
+from agv_can.textio import utf8_stdio  # noqa: E402
 
 
 class Scene(object):
@@ -87,7 +88,7 @@ class Sim(object):
                   "ultrasonic_fail": 0, "imu_fail": 0, "motor_drv_fail": 0}
         merged.update(values)
         tmp = self.input + ".tmp"
-        with open(tmp, "w") as f:
+        with open(tmp, "w", encoding="utf-8") as f:
             for k, v in merged.items():
                 f.write("{}={}\n".format(k, v))
         os.replace(tmp, self.input)
@@ -242,7 +243,7 @@ class Runner(object):
 
 def write_report(path, rows, stats_md, gw_stats, rx_stats, log_name, started):
     passed = sum(1 for r in rows if r[2] == "PASS")
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.write("# Jetson 게이트웨이 SIL 시험 결과 ({:%Y-%m-%d %H:%M})\n\n".format(started))
         f.write("- 구성: `jetson/gateway_py` 게이트웨이 + AutoDriver(20Hz) + `jetson/logger` 로거(별도 프로세스, fsync) "
                 "↔ vcan0 ↔ `ecu_sim` (firmware SIL)\n")
@@ -270,6 +271,7 @@ def main():
     ap.add_argument("--if", dest="ifname", default="vcan0")
     ap.add_argument("--out", default=os.path.join(ROOT, "docs", "results", "sil"))
     args = ap.parse_args()
+    utf8_stdio()
 
     sim_exe = os.path.join(ROOT, "firmware", "build", "sil", "ecu_sim")
     if not os.path.exists(sim_exe):
@@ -312,9 +314,9 @@ def main():
 
     os.makedirs(args.out, exist_ok=True)
     log_name = "{}_gateway.log".format(stamp)
-    with open(os.path.join(args.out, log_name), "w") as out:
+    with open(os.path.join(args.out, log_name), "w", encoding="utf-8") as out:
         for p in sorted(os.listdir(log_dir)):
-            with open(os.path.join(log_dir, p)) as fp:
+            with open(os.path.join(log_dir, p), encoding="utf-8") as fp:
                 shutil.copyfileobj(fp, out)
 
     times = cycle_stats.read_times([os.path.join(args.out, log_name)])

@@ -113,7 +113,7 @@ def load_db(path=None):
     """cantools 데이터베이스 (경로별로 한 번만 읽음)"""
     path = path or find_dbc()
     if path not in _db_cache:
-        _db_cache[path] = cantools.database.load_file(path)
+        _db_cache[path] = cantools.database.load_file(path, encoding="utf-8")  # 한글 주석
     return _db_cache[path]
 
 

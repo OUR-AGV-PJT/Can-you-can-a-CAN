@@ -46,6 +46,7 @@ import cantools  # noqa: E402
 
 from agv_can import EcuState, EstopCause, value_name  # noqa: E402
 from agv_can.robot import CanRobot  # noqa: E402
+from agv_can.textio import utf8_stdio  # noqa: E402
 import cycle_stats  # noqa: E402
 
 DEFAULT_PJT08 = os.path.expanduser("~/Source_impl/PJT08")
@@ -78,7 +79,7 @@ class Sim(object):
                   "ultrasonic_fail": 0, "imu_fail": 0, "motor_drv_fail": 0}
         merged.update(values)
         tmp = self.input + ".tmp"
-        with open(tmp, "w") as f:
+        with open(tmp, "w", encoding="utf-8") as f:
             for k, v in merged.items():
                 f.write("{}={}\n".format(k, v))
         os.replace(tmp, self.input)
@@ -181,6 +182,7 @@ def main():
     ap.add_argument("--ecu-sim", default=os.path.join(ROOT, "firmware", "build", "jetbot", "ecu_sim"))
     ap.add_argument("--out", default=os.path.join(ROOT, "docs", "results", "jetbot"))
     args = ap.parse_args()
+    utf8_stdio()
 
     if not os.path.exists(args.ecu_sim):
         print("ecu_sim 없음: 호스트에서 sh jetson/tests/jetbot/build_ecu_sim.sh")
@@ -313,9 +315,9 @@ def main():
     print("== 4. 하트비트 주기")
     os.makedirs(args.out, exist_ok=True)
     log_name = "{}_jetbot_can.log".format(stamp)
-    with open(os.path.join(args.out, log_name), "w") as out:
+    with open(os.path.join(args.out, log_name), "w", encoding="utf-8") as out:
         for p in sorted(os.listdir(log_dir)):
-            with open(os.path.join(log_dir, p)) as fp:
+            with open(os.path.join(log_dir, p), encoding="utf-8") as fp:
                 shutil.copyfileobj(fp, out)
     times = cycle_stats.read_times([os.path.join(args.out, log_name)])
     table = ["| ID | 기준 | 개수 | 평균 | 최대 | 99% | 1.5배 초과 |", "|---|---|---|---|---|---|---|"]
@@ -337,7 +339,7 @@ def main():
 
     passed = sum(1 for r in res.rows if r[1] == "PASS")
     report = os.path.join(args.out, "{}_jetbot_check.md".format(stamp))
-    with open(report, "w") as f:
+    with open(report, "w", encoding="utf-8") as f:
         f.write("# jetbot 실기 CAN 통합 점검 ({:%Y-%m-%d %H:%M})\n\n".format(started))
         f.write("- 환경: {}, 컨테이너 jetbot_jupyter\n".format(env_line))
         f.write("- 구성: 카메라 → PJT08 predict·Controller(원본) → CanRobot → {} → ecu_sim\n".format(args.ifname))

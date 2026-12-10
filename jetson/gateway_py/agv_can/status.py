@@ -13,6 +13,7 @@ from . import dbc
 from .bus import open_bus
 from .dbc import EcuState, EstopCause
 from .state import VehicleState
+from .textio import utf8_stdio
 
 
 def _fmt_age(age):
@@ -63,6 +64,7 @@ def main(argv=None):
     ap.add_argument("--refresh", type=float, default=0.2, help="화면 갱신 간격(초)")
     ap.add_argument("--once", action="store_true", help="1초 동안 듣고 한 번만 출력")
     args = ap.parse_args(argv)
+    utf8_stdio()
 
     db = dbc.load_db()
     state = VehicleState(db)

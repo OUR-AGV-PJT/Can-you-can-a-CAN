@@ -21,6 +21,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 JETSON = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(JETSON, "logger"))
 import cycle_stats  # noqa: E402
+sys.path.insert(0, os.path.join(JETSON, "gateway_py"))
+from agv_can.textio import utf8_stdio  # noqa: E402
 
 GATEWAY_CODE = """
 import sys, time
@@ -60,6 +62,7 @@ def main():
     ap.add_argument("--disk", action="store_true", help="32MB씩 쓰고 fsync하는 부하")
     ap.add_argument("--label", default=None)
     args = ap.parse_args()
+    utf8_stdio()
 
     work = tempfile.mkdtemp(prefix="agv_jitter_")
     log_dir = os.path.join(work, "logs")

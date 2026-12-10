@@ -15,6 +15,7 @@ import time
 from . import dbc, status
 from .dbc import DriveMode, StopReason
 from .gateway import CanGateway
+from .textio import utf8_stdio
 
 
 def cmd_drive(args):
@@ -67,6 +68,7 @@ def main(argv=None):
 
     sub.add_parser("status", help="수신 상태 표시 (python3 -m agv_can.status 와 같음)", add_help=False)
 
+    utf8_stdio()
     args, rest = ap.parse_known_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     if args.cmd == "drive":

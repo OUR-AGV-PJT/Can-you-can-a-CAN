@@ -19,7 +19,7 @@ NOMINAL_MS = {0x010: 10, 0x080: 20, 0x100: 20, 0x200: 20, 0x220: 50, 0x300: 100}
 def read_times(paths):
     times = {}
     for path in paths:
-        with open(path) as fp:
+        with open(path, encoding="utf-8", errors="replace") as fp:
             for line in fp:
                 m = LINE_RE.match(line)
                 if m:

@@ -19,6 +19,7 @@ SocketCAN은 같은 컴퓨터의 다른 소켓이 보낸 프레임도 돌려주�
 """
 import argparse
 import glob
+import io
 import os
 import signal
 import sys
@@ -74,7 +75,7 @@ class RotatingLog(object):
     def _open_new(self):
         self.close()
         self.path = self._new_path()
-        self.fp = open(self.path, "w")
+        self.fp = open(self.path, "w", encoding="utf-8")
         self.size = 0
         self.enforce_total()
 
@@ -170,6 +171,8 @@ def main(argv=None):
     ap.add_argument("--fsync", action="store_true", help="반영할 때 fsync까지 (SD카드 수명과 맞바꿈)")
     ap.add_argument("--duration", type=float, default=None, help="초 (시험용)")
     args = ap.parse_args(argv)
+    if (getattr(sys.stderr, "encoding", "") or "").lower().replace("-", "") != "utf8":
+        sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace", line_buffering=True)
 
     stop_flag = [False]
 
