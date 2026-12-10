@@ -124,3 +124,13 @@ id_rsa*
 id_ed25519*
 credentials.json
 .claude/settings.local.json
+
+# ============================================================
+# jetbot에서 가져온 분석용 파일 (비밀번호 등이 들어 있을 수 있어 올리지 않음)
+# ============================================================
+jetbot_info*.txt
+jetbot_*.tgz
+
+# Claude 앱 내려받기 폴더, 지울 파일 모음
+Claude outputs/
+_to_delete/
