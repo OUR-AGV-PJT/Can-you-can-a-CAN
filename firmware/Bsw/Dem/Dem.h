@@ -39,6 +39,22 @@ typedef struct {
 	uint8	occurrence;		// 발생 횟수 (정상 → 고장 전환 수, 255에서 멈춤)
 } Dem_DtcRecordType;
 
+/* 고장 기록 한 줄: 고장이 나거나 풀린 순간의 시각과 측정값 (#83) */
+#define DEM_LOG_NO_U16		(0xFFFFu)			// 측정값 없음 (uint16 항목)
+#define DEM_LOG_NO_S16		((sint16)0x7FFF)	// 측정값 없음 (sint16 항목)
+
+typedef struct {
+	uint16	seq;				// 기록 순번 (1부터 1씩 증가, 65535 다음은 0)
+	uint32	timeMs;				// 부팅 후 경과 시간 (ms)
+	uint8	eventId;			// 고장 이벤트 번호 (발생 위치)
+	boolean	failed;				// TRUE: 발생, FALSE: 해소
+	uint16	distanceMm;			// 전방 거리 (mm)
+	sint16	rollDeci;			// 롤 (0.1 deg)
+	sint16	pitchDeci;			// 피치 (0.1 deg)
+	uint16	accelMilliG;		// 가속도 크기 (1/1000 g)
+	uint16	heartbeatAgeMs;		// 마지막 Jetson 하트비트 뒤 경과 시간 (ms, 65534 이상은 65534)
+} Dem_LogEntryType;
+
 /* 모든 기록 비움 */
 void Dem_Init(void);
 
@@ -69,5 +85,14 @@ Std_ReturnType Dem_ClearAll(void);
 
 /* 삭제되지 않은 기록이 있는지 (confirmed 비트) */
 boolean Dem_HasStoredDtc(void);
+
+
+/* 이벤트의 3바이트 고장코드 (없는 이벤트는 0) */
+uint32 Dem_GetDtcCode(Dem_EventIdType eventId);
+
+
+/* 순번이 fromSeq 이상인 고장 기록 중 가장 오래된 것 (없으면 E_NOT_OK)
+ * 기록은 DEM_LOG_SIZE개까지 보관하고, 넘치면 가장 오래된 것부터 지웁니다. 고장코드 삭제와 무관하게 남습니다. */
+Std_ReturnType Dem_GetLogEntry(uint16 fromSeq, Dem_LogEntryType *entry);
 
 #endif /* DEM_H */
