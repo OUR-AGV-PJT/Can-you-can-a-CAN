@@ -124,3 +124,14 @@ id_rsa*
 id_ed25519*
 credentials.json
 .claude/settings.local.json
+
+# ============================================================
+# AGV/ 기존 관통 PJT 원격 제어기
+# ============================================================
+# Firebase 서비스 계정 비공개 키: 절대 저장소에 올리지 않습니다.
+AGV/qt_controller/ssafy_embedded.json
+*firebase-adminsdk*.json
+AGV/**/venv/
+AGV/jetson_controller/logs/
+# PJT08 RoadNet 모델(217KB)은 실행에 필요해 예외로 추적
+!AGV/jetson_controller/model/road_best.pt
