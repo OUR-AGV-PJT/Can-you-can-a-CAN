@@ -9,6 +9,7 @@
 #define DCM_SID_CLEAR_DTC		(0x14u)
 #define DCM_SID_READ_DTC		(0x19u)
 #define DCM_SID_TESTER_PRESENT	(0x3Eu)
+#define DCM_SID_READ_FAULT_LOG	(0xBAu)		// 고장 기록 읽기 (ISO 14229 시스템 공급자 지정 영역 0xBA~0xBE)
 #define DCM_SID_NEGATIVE		(0x7Fu)
 #define DCM_POSITIVE_OFFSET		(0x40u)		// 긍정 응답 = 요청 서비스 + 0x40
 
@@ -21,6 +22,9 @@
 #define DCM_NRC_INCORRECT_LENGTH		(0x13u)
 #define DCM_NRC_CONDITIONS_NOT_CORRECT	(0x22u)
 #define DCM_NRC_REQUEST_OUT_OF_RANGE	(0x31u)
+
+#define DCM_LOG_ENTRY_SIZE		(20u)		// 고장 기록 한 줄 응답 크기
+#define DCM_LOG_HEADER_SIZE		(4u)		// 응답 머리: SID, 다음 순번 2바이트, 줄 수
 
 #define DCM_FRAME_OVERHEAD		(5u)		// SOF, LEN, SEQ, CRC 2바이트
 #define DCM_FRAME_MAX			(DCM_DATA_MAX + DCM_FRAME_OVERHEAD)
@@ -181,6 +185,58 @@ static uint8 dcm_clear_dtc(const uint8 *req, uint8 length, uint8 *resp)
 }
 
 
+/* 16비트 값을 큰 쪽 바이트부터 기록 */
+static void dcm_put_u16(uint8 *p, uint16 v)
+{
+	p[0] = (uint8)(v >> 8);
+	p[1] = (uint8)(v & 0xFFu);
+}
+
+
+/* 0xBA 고장 기록 읽기: 요청 [BA, 시작 순번 2바이트] → [FA, 다음 순번 2바이트, 줄 수, 줄...]
+ * 한 줄 20바이트: 순번 2, 시각(ms) 4, 고장코드 3, 발생 1, 거리 2, 롤 2, 피치 2, 가속도 2, 하트비트 경과 2 */
+static uint8 dcm_read_fault_log(const uint8 *req, uint8 length, uint8 *resp)
+{
+	Dem_LogEntryType e;
+	uint16 seq;
+	uint8 count = 0u;
+	uint8 n = DCM_LOG_HEADER_SIZE;
+
+	if (length != 3u) {
+		return dcm_negative(DCM_SID_READ_FAULT_LOG, DCM_NRC_INCORRECT_LENGTH, resp);
+	}
+	seq = (uint16)(((uint16)req[1] << 8) | req[2]);
+
+	/* 응답 길이 안에 들어가는 만큼 오래된 순서로 담고, 다음 요청에 쓸 순번을 알려 줌 */
+	while (((n + DCM_LOG_ENTRY_SIZE) <= DCM_DATA_MAX) && (Dem_GetLogEntry(seq, &e) == E_OK)) {
+		uint32 dtc = Dem_GetDtcCode(e.eventId);
+		uint8 *p = &resp[n];
+
+		dcm_put_u16(&p[0], e.seq);
+		p[2] = (uint8)(e.timeMs >> 24);
+		p[3] = (uint8)((e.timeMs >> 16) & 0xFFu);
+		p[4] = (uint8)((e.timeMs >> 8) & 0xFFu);
+		p[5] = (uint8)(e.timeMs & 0xFFu);
+		p[6] = (uint8)((dtc >> 16) & 0xFFu);
+		p[7] = (uint8)((dtc >> 8) & 0xFFu);
+		p[8] = (uint8)(dtc & 0xFFu);
+		p[9] = (e.failed == TRUE) ? 1u : 0u;
+		dcm_put_u16(&p[10], e.distanceMm);
+		dcm_put_u16(&p[12], (uint16)e.rollDeci);
+		dcm_put_u16(&p[14], (uint16)e.pitchDeci);
+		dcm_put_u16(&p[16], e.accelMilliG);
+		dcm_put_u16(&p[18], e.heartbeatAgeMs);
+		seq = (uint16)(e.seq + 1u);
+		n = (uint8)(n + DCM_LOG_ENTRY_SIZE);
+		count++;
+	}
+	resp[0] = (uint8)(DCM_SID_READ_FAULT_LOG + DCM_POSITIVE_OFFSET);
+	dcm_put_u16(&resp[1], seq);
+	resp[3] = count;
+	return n;
+}
+
+
 /* 요청 한 개 처리, 응답 길이 반환 */
 static uint8 dcm_process(const uint8 *req, uint8 length, uint8 *resp)
 {
@@ -196,6 +252,8 @@ static uint8 dcm_process(const uint8 *req, uint8 length, uint8 *resp)
 		return dcm_read_dtc(req, length, resp);
 	case DCM_SID_CLEAR_DTC:
 		return dcm_clear_dtc(req, length, resp);
+	case DCM_SID_READ_FAULT_LOG:
+		return dcm_read_fault_log(req, length, resp);
 	default:
 		return dcm_negative(req[0], DCM_NRC_SERVICE_NOT_SUPPORTED, resp);
 	}

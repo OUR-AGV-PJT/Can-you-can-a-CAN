@@ -16,6 +16,7 @@
 | Pi 5 Qt 제어기 실행 | Firebase 연결, LLM Ready, 한글 정상 표시 (8GB, Debian 13, PySide6 6.12.1) | [pi5_qt_controller_run.png](pi5_qt_controller_run.png), [PJT13 기록본](pi5_qt_controller_run_pjt13.png) |
 | Pi 5 LLM 실측 (PJT12) | agv-qwen3 평균 6.15초, 완전 일치 75% → SayPark 5초 목표 초과 | PJT12 저장소 fe55df0 |
 | Jetson 키트 실행 (PJT13) | 키트에서 모의 하드웨어 시험 26/26, 노트북 GUI 카메라 실시간 영상, RoadNet CUDA 추론 약 21ms·30fps | [AGV/README.md](../../../AGV/README.md) |
+| 고장 기록 txt (#82) | CI SIL 31/31 통과. S6에서 진단 도구가 0xBA로 6줄을 txt에 저장, ecu_sim 직접 기록과 일치 | [sil_fault_log.png](sil_fault_log.png), [docs/results/sil](../../results/sil) |
 | Firestore 업로드 | `commandTable` 컬렉션 기록 확인 (PJT13) | [firestore_upload.jpg](firestore_upload.jpg) |
 
 ## 펌웨어
