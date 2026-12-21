@@ -1,6 +1,7 @@
-/* Dcm 단위 시험: 프레임 검사(CRC·길이·순번), UDS 응답, 삭제 조건 (#58) */
+/* Dcm 단위 시험: 프레임 검사(CRC·길이·순번), UDS 응답, 삭제 조건 (#58), 한 주기 수신 상한 (#12) */
 #include "unity.h"
 #include "Dcm.h"
+#include "Dcm_Cfg.h"
 #include "Dem.h"
 #include "Mcal_Uart.h"
 #include "IoHwAb.h"
@@ -371,6 +372,32 @@ static void test_read_fault_log(void)
 }
 
 
+/* 진단 요청이 몰려도 한 주기에 DCM_RX_READ_MAX(64)바이트만 꺼내 처리하고 나머지는 다음 주기로 넘김 (#12)
+ * → 100ms 태스크 한 번의 처리량이 정해져 있어 10ms 제어 주기를 막지 않음 */
+static void test_rx_read_limit_per_cycle(void)
+{
+	const uint8 req[2] = { 0x3Eu, 0x00u };
+	uint8 i;
+
+	/* TesterPresent 프레임(7바이트) 20개 = 140바이트가 한꺼번에 도착 */
+	for (i = 0u; i < 20u; i++) {
+		push_request(i, req, 2u, 0u);
+	}
+	Dcm_MainFunction();
+	TEST_ASSERT_EQUAL_UINT16(DCM_RX_READ_MAX, fake_rxPos);		// 64바이트만 꺼냄
+	TEST_ASSERT_EQUAL_UINT32(9u, fake_txCalls);					// 완성된 프레임 9개(63바이트)만 처리
+
+	Dcm_MainFunction();
+	TEST_ASSERT_EQUAL_UINT16(2u * DCM_RX_READ_MAX, fake_rxPos);
+	TEST_ASSERT_EQUAL_UINT32(18u, fake_txCalls);				// 10번째 프레임의 남은 6바이트 + 8개
+
+	Dcm_MainFunction();
+	TEST_ASSERT_EQUAL_UINT16(140u, fake_rxPos);
+	TEST_ASSERT_EQUAL_UINT32(20u, fake_txCalls);				// 남은 12바이트로 2개, 빠진 요청 없음
+	TEST_ASSERT_EQUAL_UINT8(19u, fake_tx[2]);					// 마지막 응답 순번
+}
+
+
 int main(void)
 {
 	UNITY_BEGIN();
@@ -386,5 +413,6 @@ int main(void)
 	RUN_TEST(test_split_frame);
 	RUN_TEST(test_frame_timeout);
 	RUN_TEST(test_read_fault_log);
+	RUN_TEST(test_rx_read_limit_per_cycle);
 	return UNITY_END();
 }

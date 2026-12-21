@@ -17,7 +17,7 @@ import time
 
 from . import config as config_mod
 from . import protocol
-from .command import CommandParser, OllamaClient
+from .command import CommandParser, make_llm
 from .mqtt_link import LocalBus, LocalLink, MqttLink
 from .voice import (ArecordRecorder, AsyncSpeaker, EspeakTts, PrintTts, TextInputStt, WhisperCppStt)
 
@@ -28,7 +28,13 @@ def make_parser(cfg, no_llm=False):
     llm_cfg = cfg["llm"]
     llm = None
     if llm_cfg["enabled"] and not no_llm:
-        llm = OllamaClient(llm_cfg["host"], llm_cfg["model"], llm_cfg["timeout_s"], llm_cfg["num_predict"])
+        # remote_host가 있으면 원격 → 로컬 자동 전환, 없으면 로컬 Ollama만 (#128)
+        llm = make_llm(llm_cfg["host"], llm_cfg["model"], llm_cfg["timeout_s"], llm_cfg["num_predict"],
+                       remote_host=llm_cfg.get("remote_host"), remote_model=llm_cfg.get("remote_model"),
+                       remote_timeout_s=llm_cfg.get("remote_timeout_s", 3),
+                       fail_threshold=llm_cfg.get("remote_fail_threshold", 2),
+                       cooldown_s=llm_cfg.get("remote_cooldown_s", 30))
+        logging.getLogger("saypark").info("LLM: %s", llm.describe())
     return CommandParser(llm)
 
 
@@ -41,7 +47,7 @@ def make_detector(cfg):
 
 def cmd_parse(args, cfg):
     cmd = make_parser(cfg, args.no_llm).parse(args.text)
-    out = cmd.as_dict()
+    out = cmd.log_dict()
     out.update({"used_llm": cmd.used_llm, "parse_ms": cmd.parse_ms, "error": cmd.error})
     print(json.dumps(out, ensure_ascii=False))
     return 0 if cmd.kind != "unknown" else 1

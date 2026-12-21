@@ -86,3 +86,23 @@ def test_helpers():
     assert not is_stop_keyword("3번 칸에서 정지")
     assert extract_json('a {"x": 1} b') == {"x": 1}
     assert from_json({"action": "stop"}, "").kind == "stop"
+
+
+@pytest.mark.parametrize("text", ["브레이크!", "브레이크 밟아", "잠깐 서", "잠깐 서 봐", "잠깐만 서 줘",
+                                  "잠깐서", "서 봐", "서봐!", "야 서 봐요"])
+def test_extra_stop_words(text):
+    llm = FakeLlm('{"action":"park","slot":1}')
+    cmd = CommandParser(llm).parse(text)
+    assert (cmd.kind, cmd.source) == ("stop", "keyword")
+    assert llm.prompts == []
+
+
+@pytest.mark.parametrize("text", ["서쪽으로 가", "서비스 구역 피해", "서울 가자", "잠깐 서울 얘기 좀",
+                                  "잠깐 서쪽 봐", "어서 와", "와서 봐", "서 봐야지 뭐"])
+def test_seo_words_are_not_stop(text):
+    assert not is_stop_keyword(text)
+
+
+def test_seo_with_slot_is_park():
+    # 칸 번호가 있으면 정지가 아니라 주차
+    assert CommandParser(None).parse("잠깐 서 봐, 3번 칸").action == "park"

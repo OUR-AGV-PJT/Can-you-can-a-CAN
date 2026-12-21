@@ -1,6 +1,6 @@
 """설정 읽기 (config.json, 환경변수)
 
-우선순위: 명령줄 > 환경변수(SAYPARK_BROKER, OLLAMA_HOST, LLM_MODEL) > config.json > 기본값
+우선순위: 명령줄 > 환경변수(SAYPARK_BROKER, OLLAMA_HOST, LLM_MODEL, LLM_REMOTE_HOST) > config.json > 기본값
 config.example.json을 config.json으로 복사해 Pi 5에 맞게 고칩니다.
 """
 import copy
@@ -10,7 +10,11 @@ import os
 DEFAULTS = {
     "broker": {"host": "192.168.0.10", "port": 1883},       # Jetson의 Wi-Fi 주소 (mosquitto)
     "llm": {"enabled": True, "host": "http://127.0.0.1:11434", "model": "agv-qwen3",
-            "timeout_s": 15, "num_predict": 64},
+            "timeout_s": 15, "num_predict": 64,
+            # 원격 LLM 서버 (#128). remote_host가 null·""이면 원격을 쓰지 않고 로컬만 부릅니다.
+            "remote_host": None, "remote_model": None,     # remote_model이 null이면 model과 같은 이름
+            "remote_timeout_s": 3,                         # 이 시간 안에 답이 없으면 로컬로 전환
+            "remote_fail_threshold": 2, "remote_cooldown_s": 30},   # 연속 2번 실패하면 30초 동안 원격 건너뜀
     "stt": {"engine": "whisper.cpp", "binary": "whisper-cli", "model": "~/whisper.cpp/models/ggml-base.bin",
             "language": "ko", "threads": 4},
     "audio": {"mic_device": "default", "speaker_device": "default", "max_record_s": 8},
@@ -48,5 +52,7 @@ def load(path=None, env=None):
         cfg["llm"]["host"] = env["OLLAMA_HOST"]
     if env.get("LLM_MODEL"):
         cfg["llm"]["model"] = env["LLM_MODEL"]
+    if env.get("LLM_REMOTE_HOST"):
+        cfg["llm"]["remote_host"] = env["LLM_REMOTE_HOST"]
     cfg["stt"]["model"] = os.path.expanduser(cfg["stt"]["model"])
     return cfg
