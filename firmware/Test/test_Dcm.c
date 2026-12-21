@@ -3,6 +3,8 @@
 #include "Dcm.h"
 #include "Dem.h"
 #include "Mcal_Uart.h"
+#include "IoHwAb.h"
+#include "Com.h"
 
 #define FAKE_BUF_SIZE	(256u)
 
@@ -62,6 +64,28 @@ boolean IoHwAb_IsMotorStopped(void)
 void Com_SetActiveDtcCount(uint8 count)
 {
 	COMPILER_UNUSED(count);
+}
+
+
+/* 고장 기록 스냅샷용: 거리 350mm, IMU 없음, 하트비트 205ms */
+Std_ReturnType IoHwAb_GetFrontDistanceMm(uint16 *distanceMm)
+{
+	*distanceMm = 350u;
+	return E_OK;
+}
+
+
+Std_ReturnType IoHwAb_GetImuData(IoHwAb_ImuDataType *data)
+{
+	COMPILER_UNUSED(data);
+	return E_NOT_OK;
+}
+
+
+Std_ReturnType Com_GetHeartbeatAgeMs(uint32 *ageMs)
+{
+	*ageMs = 205u;
+	return E_OK;
 }
 
 
@@ -306,6 +330,47 @@ static void test_frame_timeout(void)
 }
 
 
+/* 0xBA 고장 기록 읽기: 한 번에 3줄, 다음 순번으로 이어 읽기 */
+static void test_read_fault_log(void)
+{
+	const uint8 req1[3] = { 0xBAu, 0x00u, 0x00u };
+	const uint8 req2[3] = { 0xBAu, 0x00u, 0x04u };
+	const uint8 *resp;
+	uint8 i;
+
+	fake_nowMs = 0x01020304u;
+	for (i = 0u; i < 4u; i++) {
+		(void)Dem_ReportEventStatus(DEM_EVENT_HB_TIMEOUT, ((i % 2u) == 0u) ? DEM_EVENT_STATUS_FAILED : DEM_EVENT_STATUS_PASSED);
+	}
+	push_request(1u, req1, 3u, 0u);
+	Dcm_MainFunction();
+	resp = response_data();
+	TEST_ASSERT_EQUAL_UINT8(64u, fake_tx[1]);			// 머리 4 + 3줄 x 20
+	TEST_ASSERT_EQUAL_HEX8(0xFAu, resp[0]);
+	TEST_ASSERT_EQUAL_HEX8(0x00u, resp[1]);
+	TEST_ASSERT_EQUAL_HEX8(0x04u, resp[2]);			// 다음 순번 4
+	TEST_ASSERT_EQUAL_UINT8(3u, resp[3]);
+	TEST_ASSERT_EQUAL_HEX8(0x01u, resp[5]);			// 첫 줄 순번 1
+	TEST_ASSERT_EQUAL_HEX8(0x01u, resp[6]);			// 시각 0x01020304
+	TEST_ASSERT_EQUAL_HEX8(0x04u, resp[9]);
+	TEST_ASSERT_EQUAL_HEX8(0xC1u, resp[10]);			// U0100
+	TEST_ASSERT_EQUAL_HEX8(0x01u, resp[13]);			// 발생
+	TEST_ASSERT_EQUAL_HEX8(0x01u, resp[14]);			// 거리 350 = 0x015E
+	TEST_ASSERT_EQUAL_HEX8(0x5Eu, resp[15]);
+	TEST_ASSERT_EQUAL_HEX8(0x7Fu, resp[16]);			// 롤 없음 0x7FFF
+	TEST_ASSERT_EQUAL_HEX8(0xFFu, resp[20]);			// 가속도 없음 0xFFFF
+	TEST_ASSERT_EQUAL_HEX8(0xCDu, resp[23]);			// 하트비트 205
+	TEST_ASSERT_EQUAL_HEX8(0x00u, resp[33]);			// 둘째 줄: 해소
+
+	push_request(2u, req2, 3u, 0u);
+	Dcm_MainFunction();
+	resp = response_data();
+	TEST_ASSERT_EQUAL_UINT8(24u, fake_tx[1]);
+	TEST_ASSERT_EQUAL_UINT8(1u, resp[3]);
+	TEST_ASSERT_EQUAL_HEX8(0x05u, resp[2]);			// 다음 순번 5
+}
+
+
 int main(void)
 {
 	UNITY_BEGIN();
@@ -320,5 +385,6 @@ int main(void)
 	RUN_TEST(test_negative_responses);
 	RUN_TEST(test_split_frame);
 	RUN_TEST(test_frame_timeout);
+	RUN_TEST(test_read_fault_log);
 	return UNITY_END();
 }

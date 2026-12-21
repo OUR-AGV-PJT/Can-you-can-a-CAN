@@ -9,6 +9,7 @@
                          → 송신 재개 + STOP 명령으로 복귀
   S4 기울기 이상        : 롤 40도 주입 → FAULT(기울기), 모터 0 → 수평 복귀 + 진단 도구로 삭제 → READY
   S5 센서 응답 없음     : IMU 응답 없음 주입 → FAULT, 진단 도구로 C1002 조회 → 복구 + 삭제 → READY
+  S6 고장 기록 txt      : 진단 도구 log(0xBA)로 S3~S5 고장 기록을 txt에 저장, 위치·원인·측정값 확인, ecu_sim 직접 기록과 비교
 
 준비: firmware/Test/sil/setup_vcan.sh (vcan0), cmake --build --preset sil (ecu_sim)
 실행: python3 firmware/Test/sil/scenario.py [--out docs/results/sil] [--repeat N]
@@ -19,6 +20,7 @@ import datetime
 import os
 import socket
 import struct
+import re
 import subprocess
 import sys
 import tempfile
@@ -142,8 +144,9 @@ class Jetson:
 class Runner:
     """시나리오 실행과 판정 기록"""
 
-    def __init__(self, bus, jetson, sim_input, uart):
+    def __init__(self, bus, jetson, sim_input, uart, sim_fault_log="", pc_fault_log=""):
         self.bus, self.jetson, self.sim_input, self.uart = bus, jetson, sim_input, uart
+        self.sim_fault_log, self.pc_fault_log = sim_fault_log, pc_fault_log   # 고장 기록 txt (ecu_sim 직접, PC 도구)
         self.rows = []      # (시나리오, 판정 항목, 결과, 측정값)
         self.scenario = ""
         self.inject({})
@@ -260,6 +263,40 @@ class Runner:
         t = self.wait_for(lambda: self.ecu()["state"] == 1 and self.estop()["active"] == 0, 1.0)
         self.check("삭제 후 READY", t is not None)
 
+    @staticmethod
+    def _lines(path):
+        if not os.path.exists(path):
+            return []
+        with open(path, encoding="utf-8") as f:
+            return [l.rstrip("\n") for l in f if l.strip()]
+
+    @staticmethod
+    def _measured(line, name):
+        """기록 줄에서 '이름=값단위'의 숫자 (없으면 None)"""
+        m = re.search(name + r"=(-?[0-9.]+)", line)
+        return float(m.group(1)) if m else None
+
+    def s6_fault_log(self):
+        self.scenario = "S6 고장 기록 txt (#82)"
+        before = len(self._lines(self.pc_fault_log))
+        rc, out = self.diag(["log", "--out", self.pc_fault_log])
+        pc = self._lines(self.pc_fault_log)[before:]
+        self.check("진단 도구 log(0xBA)로 새 고장 기록을 txt에 저장", rc == 0 and len(pc) > 0, f"{len(pc)}줄")
+        hb = [l for l in pc if "| U0100 | 발생 |" in l]
+        age = self._measured(hb[-1], "하트비트경과") if hb else None
+        self.check("U0100 발생: 위치·원인·하트비트 경과 기록", bool(hb) and "Jetson 통신(CAN) | 하트비트 끊김" in hb[-1]
+                   and age is not None and age >= 180, f"하트비트경과 {age:.0f}ms" if age is not None else "")
+        tilt = [l for l in pc if "| C1004 | 발생 |" in l]
+        roll = self._measured(tilt[-1], "롤") if tilt else None
+        self.check("C1004 발생: 기울어짐 순간의 롤 값 기록", roll is not None and abs(roll) >= 30, f"롤 {roll}deg" if roll is not None else "")
+        self.check("고장 해소도 기록 (U0100·C1004·C1002 해소)",
+                   all(any(f"| {c} | 해소 |" in l for l in pc) for c in ("U0100", "C1004", "C1002")))
+        body = lambda l: l.split(" | ", 1)[1]  # noqa: E731  (PC 시각을 뺀 부분)
+        sim = {body(l) for l in self._lines(self.sim_fault_log)}
+        self.check("PC 도구 기록 = ecu_sim 직접 기록 (#85)", all(body(l) in sim for l in pc), f"ecu_sim {len(sim)}줄")
+        rc, out = self.diag(["log", "--out", self.pc_fault_log])
+        self.check("다시 읽으면 중복 없음", rc == 0 and "새 고장 기록 없음" in out)
+
     def s5_sensor(self):
         self.scenario = "S5 센서 응답 없음"
         self.inject({"imu_fail": 1})
@@ -316,18 +353,22 @@ def main():
     work = tempfile.mkdtemp(prefix="agv_sil_")
     sim_input = os.path.join(work, "sim_input")
     uart = os.path.join(work, "uart")
+    sim_fault_log = os.path.join(args.out, f"{stamp}_fault_log_ecu_sim.txt")
+    pc_fault_log = os.path.join(args.out, f"{stamp}_fault_log_pc_tool.txt")
 
     bus = Bus(args.ifname, os.path.join(args.out, log_name))
     jetson = Jetson(bus)
-    runner = Runner(bus, jetson, sim_input, uart)
-    env = dict(os.environ, ECU_CAN_IF=args.ifname, ECU_SIM_INPUT=sim_input, ECU_SIM_UART=uart)
+    runner = Runner(bus, jetson, sim_input, uart, sim_fault_log, pc_fault_log)
+    env = dict(os.environ, ECU_CAN_IF=args.ifname, ECU_SIM_INPUT=sim_input, ECU_SIM_UART=uart,
+               ECU_FAULT_LOG=sim_fault_log)
     sim_log = open(os.path.join(work, "ecu_sim.log"), "w")
     proc = subprocess.Popen([ecu_sim], env=env, stdout=sim_log, stderr=subprocess.STDOUT)
 
     try:
         for n in range(args.repeat):
             print(f"== 반복 {n + 1}/{args.repeat}")
-            for step in (runner.s1_normal, runner.s2_obstacle, runner.s3_heartbeat, runner.s4_tilt, runner.s5_sensor):
+            for step in (runner.s1_normal, runner.s2_obstacle, runner.s3_heartbeat, runner.s4_tilt, runner.s5_sensor,
+                         runner.s6_fault_log):
                 step()
     finally:
         proc.terminate()

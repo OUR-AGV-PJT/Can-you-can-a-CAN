@@ -13,9 +13,17 @@ STM32 Dcm과 같은 프레임으로 UDS 요청을 보내고 응답을 해석합�
   python3 tools/diag/agv_diag.py count
   python3 tools/diag/agv_diag.py read [--mask 0xFF]
   python3 tools/diag/agv_diag.py clear
+  python3 tools/diag/agv_diag.py log [--out fault_log.txt] [--follow 1.0]
   (--port 경로, --timeout 초)
+
+고장 기록 (log, #82·#84)
+  - STM32는 파일 시스템이 없어 고장이 날 때마다 RAM에 한 줄씩 쌓고(최근 16줄), 이 도구가 0xBA로 가져와 txt에 덧붙입니다.
+  - 한 줄: PC 시각 | 부팅 후 ms | 순번 | 고장코드 | 발생/해소 | 발생 위치 | 원인 | 측정값
+  - 이어 읽을 순번은 <out>.seq 파일에 저장합니다. ECU가 재부팅되면(시각이 거꾸로 가면) 처음부터 다시 읽습니다.
+  - SIL(ecu_sim)은 같은 형식으로 직접 파일에 씁니다(ECU_FAULT_LOG).
 """
 import argparse
+import datetime
 import os
 import select
 import sys
@@ -36,6 +44,22 @@ DTC_NAMES = {
     0x500500: "C1005 충돌 충격",
     0xC07300: "U0073 CAN 버스오프",
 }
+
+# 고장 기록의 발생 위치와 원인 (firmware/Target/host/main.c sim_faultText와 같음)
+FAULT_TEXT = {
+    0xC10000: ("Jetson 통신(CAN)", "하트비트 끊김"),
+    0x500100: ("초음파 센서(HC-SR04)", "Echo 응답 없음"),
+    0x500200: ("IMU(MPU-6050)", "I2C 응답 없음"),
+    0x500300: ("모터 드라이버(PCA9685)", "I2C 쓰기 실패"),
+    0x500400: ("IMU(MPU-6050)", "기울어짐 지속"),
+    0x500500: ("IMU(MPU-6050)", "충돌 충격"),
+    0xC07300: ("CAN 컨트롤러", "버스오프"),
+}
+
+SID_READ_FAULT_LOG = 0xBA
+LOG_ENTRY_SIZE = 20
+NO_U16 = 0xFFFF
+NO_S16 = 0x7FFF
 
 NRC_NAMES = {
     0x11: "서비스 미지원",
@@ -173,12 +197,92 @@ def cmd_clear(client):
     print("고장코드 삭제 완료")
 
 
+def dtc_text(dtc: int) -> str:
+    """3바이트 고장코드 → U0100 같은 표기"""
+    hi = (dtc >> 16) & 0xFF
+    return f"{'PCBU'[hi >> 6]}{(hi >> 4) & 0x3:X}{hi & 0xF:X}{(dtc >> 8) & 0xFF:02X}"
+
+
+def parse_log_entry(b: bytes) -> dict:
+    """0xBA 응답의 한 줄(20바이트) 해석"""
+    u16 = lambda i: (b[i] << 8) | b[i + 1]  # noqa: E731
+    s16 = lambda i: u16(i) - 0x10000 if u16(i) >= 0x8000 else u16(i)  # noqa: E731
+    return {
+        "seq": u16(0),
+        "time_ms": (b[2] << 24) | (b[3] << 16) | (b[4] << 8) | b[5],
+        "dtc": (b[6] << 16) | (b[7] << 8) | b[8],
+        "failed": b[9] == 1,
+        "distance": u16(10), "roll": s16(12), "pitch": s16(14), "accel": u16(16), "hb_age": u16(18),
+    }
+
+
+def format_log_line(e: dict, now: datetime.datetime) -> str:
+    """ecu_sim(sim_flush_fault_log)과 같은 한 줄 형식"""
+    where, why = FAULT_TEXT.get(e["dtc"], ("?", "?"))
+    val = lambda v, none, fmt: "-" if v == none else fmt(v)  # noqa: E731
+    values = (f"거리={val(e['distance'], NO_U16, lambda v: f'{v}mm')} "
+              f"롤={val(e['roll'], NO_S16, lambda v: f'{v / 10:.1f}deg')} "
+              f"피치={val(e['pitch'], NO_S16, lambda v: f'{v / 10:.1f}deg')} "
+              f"가속도={val(e['accel'], NO_U16, lambda v: f'{v}mg')} "
+              f"하트비트경과={val(e['hb_age'], NO_U16, lambda v: f'{v}ms')}")
+    return (f"{now:%Y-%m-%d %H:%M:%S}.{now.microsecond // 1000:03d} | +{e['time_ms']}ms | #{e['seq']} | "
+            f"{dtc_text(e['dtc'])} | {'발생' if e['failed'] else '해소'} | {where} | {why} | {values}")
+
+
+def read_fault_log(client, from_seq: int):
+    """from_seq부터 남은 기록을 모두 읽음 → (기록 목록, 다음 순번)"""
+    entries = []
+    seq = from_seq & 0xFFFF
+    while True:
+        resp = client.request(bytes([SID_READ_FAULT_LOG, seq >> 8, seq & 0xFF]))
+        check_response(resp, SID_READ_FAULT_LOG)
+        seq, count = (resp[1] << 8) | resp[2], resp[3]
+        for i in range(count):
+            entries.append(parse_log_entry(resp[4 + i * LOG_ENTRY_SIZE: 4 + (i + 1) * LOG_ENTRY_SIZE]))
+        if count == 0:
+            return entries, seq
+
+
+def cmd_log(client, out_path: str, follow: float):
+    """새 고장 기록을 txt 파일 끝에 덧붙임 (follow > 0이면 그 간격으로 계속)"""
+    state_path = out_path + ".seq"
+    next_seq, last_ms = 0, 0
+    if os.path.exists(state_path):
+        with open(state_path, encoding="utf-8") as f:
+            next_seq, last_ms = (int(x) for x in f.read().split())
+    while True:
+        entries, seq = read_fault_log(client, next_seq)
+        if not entries and next_seq:
+            # ECU가 재부팅되면 순번이 1부터 다시 시작하므로, ECU의 가장 최근 기록 시각이 지난번보다 이전인지 확인
+            stored, _ = read_fault_log(client, 0)
+            if stored and stored[-1]["time_ms"] < last_ms:
+                print("ECU 재부팅 감지: 처음부터 다시 읽습니다")
+                entries, seq = stored, (stored[-1]["seq"] + 1) & 0xFFFF
+        now = datetime.datetime.now()
+        if entries:
+            with open(out_path, "a", encoding="utf-8") as f:
+                for e in entries:
+                    line = format_log_line(e, now)
+                    f.write(line + "\n")
+                    print(line)
+            next_seq, last_ms = seq, entries[-1]["time_ms"]
+            with open(state_path, "w", encoding="utf-8") as f:
+                f.write(f"{next_seq} {last_ms}")
+        elif follow <= 0:
+            print("새 고장 기록 없음")
+        if follow <= 0:
+            return len(entries)
+        time.sleep(follow)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="AGV 진단 PC 도구 (UDS 일부)")
-    ap.add_argument("command", choices=["ping", "count", "read", "clear"])
+    ap.add_argument("command", choices=["ping", "count", "read", "clear", "log"])
     ap.add_argument("--port", default=os.environ.get("ECU_SIM_UART", DEFAULT_PORT))
     ap.add_argument("--mask", type=lambda s: int(s, 0), default=0xFF)
     ap.add_argument("--timeout", type=float, default=1.0)
+    ap.add_argument("--out", default="fault_log.txt", help="log: 고장 기록을 덧붙일 txt 파일")
+    ap.add_argument("--follow", type=float, default=0.0, help="log: 0보다 크면 이 간격(초)으로 계속 가져옴")
     args = ap.parse_args(argv)
 
     client = DiagClient(args.port, args.timeout)
@@ -189,8 +293,12 @@ def main(argv=None):
             cmd_count(client, args.mask)
         elif args.command == "read":
             cmd_read(client, args.mask)
+        elif args.command == "log":
+            cmd_log(client, args.out, args.follow)
         else:
             cmd_clear(client)
+    except KeyboardInterrupt:
+        print("고장 기록 가져오기 종료")
     except (TimeoutError, RuntimeError) as e:
         print(f"오류: {e}", file=sys.stderr)
         return 1

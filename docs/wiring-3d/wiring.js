@@ -37,8 +37,14 @@ export const modules = {
   },
   USB2CAN: {
     name: 'USB2CAN (Innomaker)', size: [56.5, 31.2], pos: [-45, -112], color: 0x1d7a3c, kind: 'usb2can',
-    pins: { USB: [-27, 0], 'DB9-7 CANH': [34, -5], 'DB9-2 CANL': [34, 0], 'DB9-3 GND': [34, 5] },
-    note: '보드의 120Ω 점퍼를 켭니다. DB9 수 커넥터에 직접 연결합니다.',
+    pins: { USB: [-27, 0], DB9: [33, 0] },
+    note: '보드의 120Ω 종단 점퍼(TERM)를 켭니다. DB9 수 커넥터에 DB9 단자대를 끼우고, Jetson과는 Micro USB 케이블로 연결합니다.',
+  },
+  DB9T: {
+    name: 'DB9 단자대', size: [38, 30], pos: [3, -112], color: 0x2f9e55, kind: 'db9t',
+    // 실물 배치: 두 줄 모두 DB9에서 멀어지는 방향. 위 줄 9·8·7·6·GND, 아래 줄 1·2·3·4·5 (DB9 쪽부터)
+    pins: { DB9: [-19, 0], '7 CANH': [5, -6], '2 CANL': [-1, 6], '3 GND': [5, 6] },
+    note: 'USB2CAN의 DB9에 끼우고 양쪽 나사로 고정합니다. 단자 번호는 DB9 핀 번호와 같습니다. 7번 CANH, 2번 CANL, 3번 GND에 선을 조이고 나머지 단자는 비워 둡니다.',
   },
   CANX: {
     name: 'CAN 트랜시버 SN65HVD230', size: [27, 12], pos: [62, -102], color: 0x1d5fa8, kind: 'canx',
@@ -81,21 +87,49 @@ export const modules = {
     name: 'AGV 내장 배터리 18650 × 3', size: [70, 62], pos: [-272, -95], color: 0x2b2f33, kind: 'battery',
     pins: { '+': [36, -12], '-': [36, 12] }, note: '기존 AGV 배선을 그대로 유지합니다.',
   },
+  // SayPark 확장(W4) 계획 노드입니다. 부품과 연결 방식이 확정되지 않아 planned로 표시합니다.
+  PI5: {
+    name: 'Raspberry Pi 5 (SayPark, 계획)', size: [85, 56], pos: [-30, -200], color: 0x2d7d46, kind: 'pi5', planned: true,
+    pins: { 'USB-C 전원': [-43, 18], CSI: [-43, -16], I2S: [-43, 1], 'USB 스피커': [43, -18], 'CAN (SPI/USB)': [43, 12] },
+    note: 'STT·agv-qwen3 명령 해석·색 칸 인식·TTS를 처리합니다. 모터 명령은 보내지 않고 STM32에는 정지 요청(PI_STOP_REQUEST)만 보냅니다. 부품 구매 결정 #114.',
+  },
+  PICAM: {
+    name: 'Pi 카메라 모듈 (계획)', size: [25, 24], pos: [-112, -228], color: 0x1f6f3f, kind: 'picam', planned: true,
+    pins: { CSI: [13, 0] }, note: '색 칸 촬영용입니다. 차체 앞쪽 아래를 향해 고정합니다. 모듈 종류 확인 필요, 장착 각도 #108, 동작 확인 #111.',
+  },
+  PIMIC: {
+    name: 'I2S MEMS 마이크 (계획)', size: [16, 14], pos: [-112, -200], color: 0x1d4f9a, kind: 'pimic', planned: true,
+    pins: { I2S: [8, 0] }, note: '음성 명령 입력용입니다. 예: INMP441. 모델 확정 필요, 동작 확인 #111.',
+  },
+  PIPWR: {
+    name: 'Pi 5 전원 USB-C 5V (미정)', size: [30, 20], pos: [-112, -172], color: 0x3b4248, kind: 'pipwr', planned: true,
+    pins: { '5V': [15, 0] }, note: 'AGV 배터리 분기 또는 별도 보조배터리 중 결정해야 합니다. 부하 시 소비 전류 측정 #121.',
+  },
+  PISPK: {
+    name: 'USB 스피커 (계획)', size: [40, 20], pos: [62, -228], color: 0x2b2f33, kind: 'pispk', planned: true,
+    pins: { USB: [-20, 0] }, note: 'TTS 음성 안내용입니다. 전원 사용량 확인, 동작 확인 #111.',
+  },
+  PICAN: {
+    name: 'Pi 5 CAN 인터페이스 (미정)', size: [30, 24], pos: [62, -178], color: 0x6b4fa0, kind: 'pican', planned: true,
+    pins: { 'SPI/USB': [-15, 0], CANH: [15, -5], CANL: [15, 5] },
+    note: 'MCP2515 + 3.3V 트랜시버(SPI) 또는 USB-CAN 중 결정해야 합니다. 시중 MCP2515 모듈은 대부분 5V 트랜시버(TJA1050)라 3.3V 제품을 확인합니다. 버스 중간 노드이므로 종단 저항을 끕니다. #96.',
+  },
   RT: { name: '100Ω 종단 저항 (보유)', size: [10, 6], pos: [40, -122], color: 0xf7f3e8, kind: 'res1', pins: { A: [-5, 0], B: [5, 0] } },
 };
 
 export const groups = {
-  can: 'CAN 통신', sensor: '센서', ble: '블루투스', motor: '모터 제어', power: '전원', gnd: '공통 GND',
+  can: 'CAN 통신', sensor: '센서', ble: '블루투스', motor: '모터 제어', power: '전원', gnd: '공통 GND', saypark: 'SayPark 확장(계획)',
 };
 
 const C = { teal: 0x0c9aa8, red: 0xd32f2f, orange: 0xf07c1b, black: 0x22262a, yellow: 0xe8b800, green: 0x2e9b4f, blue: 0x2674d9, purple: 0x8647c7, gray: 0x9aa4ab };
 const w = (from, to, color, group, note, opt = {}) => ({ from, to, color: C[color], colorName: color, group, note, ...opt });
 
 export const wires = [
-  w('JETSON.USB-A 1', 'USB2CAN.USB', 'gray', 'can', 'USB 케이블 (Micro USB)', { thick: 1.7 }),
-  w('USB2CAN.DB9-7 CANH', 'CANX.CANH', 'yellow', 'can', 'CANH, CANL과 꼬아서 배선', { twist: 1 }),
-  w('USB2CAN.DB9-2 CANL', 'CANX.CANL', 'green', 'can', 'CANL, CANH와 꼬아서 배선', { twist: -1 }),
-  w('USB2CAN.DB9-3 GND', 'RAIL.GND-1', 'black', 'gnd', 'CAN GND'),
+  w('JETSON.USB-A 1', 'USB2CAN.USB', 'gray', 'can', 'USB 케이블 (USB-A ↔ Micro USB)', { thick: 1.7 }),
+  w('USB2CAN.DB9', 'DB9T.DB9', 'black', 'can', 'DB9 직결 (단자대 암 커넥터를 USB2CAN 수 커넥터에 끼움, 선 없음)', { direct: true, thick: 2.2 }),
+  w('DB9T.7 CANH', 'CANX.CANH', 'yellow', 'can', '단자대 7번 → 트랜시버 CANH, CANL과 꼬아서 배선', { twist: 1 }),
+  w('DB9T.2 CANL', 'CANX.CANL', 'green', 'can', '단자대 2번 → 트랜시버 CANL, CANH와 꼬아서 배선', { twist: -1 }),
+  w('DB9T.3 GND', 'RAIL.GND-1', 'black', 'gnd', '단자대 3번 → GND 레일 (CAN GND)'),
   w('CANX.CANH', 'RT.A', 'yellow', 'can', 'STM32 쪽 종단 저항'),
   w('CANX.CANL', 'RT.B', 'green', 'can', 'STM32 쪽 종단 저항'),
   w('CANX.CRX', 'NUCLEO.D15 PB8', 'blue', 'can', 'CAN1_RX'),
@@ -131,6 +165,15 @@ export const wires = [
   w('NUCLEO.3V3 (CN6-4)', 'RAIL.3V3-1', 'orange', 'power', '3.3V 레일'),
   w('NUCLEO.5V (CN6-5)', 'RAIL.5V-1', 'red', 'power', '5V 레일'),
   w('NUCLEO.GND (CN6-6)', 'RAIL.GND-7', 'black', 'gnd', 'GND 레일'),
+
+  // SayPark 확장(W4, 계획). 확정되면 planned를 지우고 실제 핀으로 바꿉니다.
+  w('PIPWR.5V', 'PI5.USB-C 전원', 'red', 'saypark', 'Pi 5 전원 USB-C 5V (공급원 미정, #121)', { planned: true, thick: 1.4 }),
+  w('PICAM.CSI', 'PI5.CSI', 'gray', 'saypark', 'CSI 22핀 케이블 (Pi 5 전용)', { planned: true, thick: 1.4 }),
+  w('PIMIC.I2S', 'PI5.I2S', 'blue', 'saypark', 'I2S (GPIO) 마이크 입력', { planned: true }),
+  w('PI5.USB 스피커', 'PISPK.USB', 'gray', 'saypark', 'USB 스피커 (TTS 안내)', { planned: true, thick: 1.4 }),
+  w('PI5.CAN (SPI/USB)', 'PICAN.SPI/USB', 'purple', 'saypark', 'SPI(MCP2515) 또는 USB(USB-CAN), 방식 미정 #96', { planned: true }),
+  w('PICAN.CANH', 'CANX.CANH', 'yellow', 'saypark', 'CANH 분기, 트랜시버 쪽에서 짧게 (Pi 쪽 종단 끔)', { planned: true }),
+  w('PICAN.CANL', 'CANX.CANL', 'green', 'saypark', 'CANL 분기, 트랜시버 쪽에서 짧게 (Pi 쪽 종단 끔)', { planned: true }),
 ];
 
 // 존재하지 않는 핀과 STM32 핀 중복을 찾습니다.

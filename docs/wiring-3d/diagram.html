@@ -1,14 +1,18 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><title>AGV Boost 배선도</title><link rel="icon" href="data:,">
 <style>body{margin:0;background:#fff;font-family:"Malgun Gothic",sans-serif}svg{display:block}</style></head>
-<body><svg id="s" xmlns="http://www.w3.org/2000/svg" width="2900" height="1640" viewBox="0 0 2900 1640"></svg>
+<body><svg id="s" xmlns="http://www.w3.org/2000/svg" width="2900" height="1940" viewBox="0 0 2900 1940"></svg>
 <script type="module">
 import { wires as all, validate } from './wiring.js';
 // 내장 드라이버를 쓰므로 외부 드라이버·저항·퓨즈와 관련된 선을 뺍니다.
 const wires = all.filter((x) => ![x.from, x.to].some((e) => /^(TB|RES|FUSE|BAT)\./.test(e) || /^JETSON\.(BAT|12VCC|GND)/.test(e)));
 const S = document.getElementById('s'), NS = S.namespaceURI;
 const make = (t, a, txt) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; return e; };
-const el = (t, a, txt) => { const e = make(t, a, txt); S.append(e); return e; };
+// 위쪽 300px은 SayPark 확장 영역(top)이고, 기존 배선도는 그 아래(G)로 300px 내려 그립니다.
+const top = (t, a, txt) => { const e = make(t, a, txt); S.append(e); return e; };
+top('rect', { width: 2900, height: 1940, fill: '#fff' });
+const G = top('g', { transform: 'translate(0,300)' });
+const el = (t, a, txt) => { const e = make(t, a, txt); G.append(e); return e; };
 const hex = (c) => '#' + c.toString(16).padStart(6, '0');
 el('rect', { width: 2900, height: 1640, fill: '#fff' });
 
@@ -27,7 +31,7 @@ pic([1218, 15, 247, 350], 1450, 400, 1.75); pic([86, 434, 226, 226], 2490, 420, 
 pic([780, 460, 345, 150], 2490, 965, 1);
 pic([20, 780, 355, 185], 30, 455, 0.75); pic([20, 780, 355, 185], 30, 680, 0.75);
 pic([424, 728, 312, 272], 30, 910, 0.8);
-title('Jetson Nano', 222, 50); title('USB2CAN (120Ω 점퍼 ON)', 805, 70); title('CAN 트랜시버 SN65HVD230', 2030, 65);
+title('Jetson Nano', 222, 50); title('USB2CAN (120Ω 점퍼 ON)', 805, 70); title('DB9 단자대 (실물 배치)', 1140, 72); title('CAN 트랜시버 SN65HVD230', 2030, 65);
 title('STM32 NUCLEO-F103RB (JP5 = U5V, JP1 제거)', 1665, 1055, 26); title('IMU MPU6050', 2595, 405); title('초음파 HC-SR04', 2655, 672); title('블루투스 HM-10', 2665, 955);
 title('왼쪽 모터 (AGV)', 225, 448, 22); title('오른쪽 모터 (AGV)', 160, 670); title('AGV 내장 배터리 (기존 배선)', 185, 900, 22); title('JETANK 확장보드 (AGV 내장, 점선은 기존 기판 회로)', 720, 410, 22);
  title('브레드보드 전원 레일', 640, 1180, 20);
@@ -42,7 +46,12 @@ function pins(mod, list, x, y, step, side) {
   });
 }
 pins('JETSON', ['USB-A 1', 'USB-A 2'], 400, 130, 62, 'R');
-pins('USB2CAN', ['USB'], 635, 185, 0, 'L'); pins('USB2CAN', ['DB9-7 CANH', 'DB9-2 CANL', 'DB9-3 GND'], 972, 130, 50, 'R');
+pins('USB2CAN', ['USB'], 635, 185, 0, 'L');
+// DB9 단자대 (GPT 이미지 db9-terminal.png, 크롭 1110x820 기준 좌표에 DK를 곱해 배치). 위 줄 9·8·7·6·GND, 아래 줄 1~5 (DB9 쪽부터)
+const DX = 945, DY = 92, DK = 0.27, dp = (x, y) => [DX + x * DK, DY + y * DK];
+// 원본 좌표: 나사 7(757,340), 2(638,565), 3(757,565), 나사 사이 틈 x 817, 두 줄 사이 틈 y 452
+const DT = { H: dp(0, 125)[1], L: dp(0, 452)[1], G: dp(0, 740)[1] };
+pins('DB9T', ['7 CANH'], 1255, DT.H, 0, 'R'); pins('DB9T', ['2 CANL'], 1255, DT.L, 0, 'R'); pins('DB9T', ['3 GND'], 1255, DT.G, 0, 'R');
 pins('CANX', ['CANH', 'CANL'], 1870, 130, 50, 'L'); pins('CANX', ['3.3V', 'GND', 'CTX', 'CRX'], 2188, 105, 36, 'R');
 pins('NUCLEO', ['3V3 (CN6-4)', '5V (CN6-5)', 'GND (CN6-6)'], 1462, 562, 46, 'L'); pins('NUCLEO', ['USB (CN1)'], 1612, 388, 0, 'R');
 pins('NUCLEO', ['PB7 (CN7-21)', 'D15 PB8', 'D14 PB9', 'D9 PC7', 'D8 PA9', 'D10 PB6', 'D6 PB10', 'D5 PB4', 'D2 PA10'], 1870, 470, 58, 'R');
@@ -62,10 +71,12 @@ const bus = (k, x, b) => [a(k), T(k, x), [x, BUS[b]]];
 const lane = (f, t, x) => [a(f), T(f, x), T(t, x), a(t)];
 const R = {
   'JETSON.USB-A 1>USB2CAN.USB': () => [a('JETSON.USB-A 1'), T('JETSON.USB-A 1', 540), T('USB2CAN.USB', 540), a('USB2CAN.USB')],
-  'JETSON.USB-A 2>NUCLEO.USB (CN1)': () => [a('JETSON.USB-A 2'), T('JETSON.USB-A 2', 520), [520, 302], [1760, 302], [1760, 388], a('NUCLEO.USB (CN1)')],
+  'JETSON.USB-A 2>NUCLEO.USB (CN1)': () => [a('JETSON.USB-A 2'), T('JETSON.USB-A 2', 520), [520, 345], [1760, 345], [1760, 388], a('NUCLEO.USB (CN1)')],
   'JETSON.P2 SDA>NUCLEO.PB7 (CN7-21)': 'manual', 'JETSON.P2 SCL>NUCLEO.D10 PB6': 'manual', 'JETSON.H2-1>ML.1': 'manual', 'JETSON.H2-2>ML.2': 'manual', 'JETSON.H3-1>MR.1': 'manual', 'JETSON.H3-2>MR.2': 'manual', 'BAT.+>JETSON.BAT+': 'manual', 'BAT.->JETSON.BAT-': 'manual',
-  'USB2CAN.DB9-7 CANH>CANX.CANH': 'twist', 'USB2CAN.DB9-2 CANL>CANX.CANL': 'twist', 'HM10.VCC>PC.BLE': 'wireless',
-  'USB2CAN.DB9-3 GND>RAIL.GND-1': () => bus('USB2CAN.DB9-3 GND', 1105, 'GND'),
+  'USB2CAN.DB9>DB9T.DB9': 'manual', 'DB9T.7 CANH>CANX.CANH': 'twist', 'DB9T.2 CANL>CANX.CANL': 'twist', 'HM10.VCC>PC.BLE': 'wireless',
+  'DB9T.3 GND>RAIL.GND-1': () => bus('DB9T.3 GND', 1360, 'GND'),
+  'PIPWR.5V>PI5.USB-C 전원': 'manual', 'PICAM.CSI>PI5.CSI': 'manual', 'PIMIC.I2S>PI5.I2S': 'manual', 'PI5.USB 스피커>PISPK.USB': 'manual',
+  'PI5.CAN (SPI/USB)>PICAN.SPI/USB': 'manual', 'PICAN.CANH>CANX.CANH': 'manual', 'PICAN.CANL>CANX.CANL': 'manual',
   'CANX.CANH>RT.A': () => [[1770, 130], [1770, 142]], 'CANX.CANL>RT.B': () => [[1770, 180], [1770, 168]],
   'CANX.CRX>NUCLEO.D15 PB8': () => lane('CANX.CRX', 'NUCLEO.D15 PB8', 2285), 'CANX.CTX>NUCLEO.D14 PB9': () => lane('CANX.CTX', 'NUCLEO.D14 PB9', 2303),
   'CANX.3.3V>RAIL.3V3-2': () => bus('CANX.3.3V', 2339, '3V3'), 'CANX.GND>RAIL.GND-2': () => bus('CANX.GND', 2321, 'GND'),
@@ -106,6 +117,9 @@ el('text', { x: 915, y: 785, 'font-size': 18, fill: '#d5e0e6', 'text-anchor': 'm
 draw([a('ML.1'), [345, 488], [345, 508], [378, 508]], '#9aa4ab', 7); draw([a('ML.2'), [345, 544], [345, 528], [378, 528]], '#9aa4ab', 7);
 draw([a('MR.1'), [345, 713], [345, 732], [378, 732]], '#9aa4ab', 7); draw([a('MR.2'), [345, 769], [345, 750], [378, 750]], '#9aa4ab', 7);
 draw([[285, 1030], [340, 1030], [340, 800], [480, 800]], '#d32f2f', 7);
+// DB9 단자대: GPT 이미지로 만든 실물 모양 (USB2CAN의 DB9 수 커넥터에 끼운 상태)
+el('image', { href: 'db9-terminal.png', x: DX, y: DY, width: 1110 * DK, height: 820 * DK });
+el('text', { x: 1095, y: 380, 'font-size': 17, fill: '#1e6e3a', 'text-anchor': 'middle' }, '단자 번호 = DB9 핀 번호');
 const errs = validate();
 for (const x of wires) {
   const r = R[`${x.from}>${x.to}`];
@@ -119,16 +133,20 @@ dot(2085, A['NUCLEO.PB7 (CN7-21)'].y, '#2674d9'); dot(2060, A['NUCLEO.D10 PB6'].
 for (const k of ['P2.GND', 'P2.3V3']) el('path', { d: `M${A[k].x + 12},${A[k].y - 12} l24,24 m0,-24 l-24,24`, stroke: '#d32f2f', 'stroke-width': 6 });
 el('text', { x: A['P2.3V3'].x + 5, y: A['P2.3V3'].y + 45, 'font-size': 20, 'font-weight': 700, fill: '#d32f2f', stroke: '#fff', 'stroke-width': 7, 'paint-order': 'stroke' }, 'GND·3V3 연결 안 함');
 title('SDA', 1620, 1084, 18); title('SCL', 1620, 1137, 18);
+// 나사 단자 → 이름표: 7번은 위로, 2번은 두 줄 사이 틈으로, 3번은 아래로 빼서 서로 겹치지 않게 합니다.
+const R7 = [dp(757, 340), dp(817, 340), dp(817, 125), [1255, DT.H]], R2 = [dp(638, 565), dp(638, 452), [1255, DT.L]], R3 = [dp(757, 565), dp(817, 565), dp(817, 740), [1255, DT.G]];
+draw(R7, '#e8b800', 5); draw(R2, '#2e9b4f', 5); draw(R3, '#22262a', 4.5);
+for (const [r, c] of [[R7, '#e8b800'], [R2, '#2e9b4f'], [R3, '#22262a']]) dot(...r[0], c);
 for (const x of wires) {
   const r = R[`${x.from}>${x.to}`];
   if (/^RAIL\./.test(x.to) && typeof r === 'function') dot(...r().at(-1), hex(x.color));
 }
-for (const [s, k1, k2, c] of [[1, 'USB2CAN.DB9-7 CANH', 'CANX.CANH', '#e8b800'], [-1, 'USB2CAN.DB9-2 CANL', 'CANX.CANL', '#2e9b4f']]) {
-  const p = [a(k1), [1160, A[k1].y]];
-  for (let i = 0; i <= 120; i++) p.push([1200 + (i / 120) * 500, 155 - s * 14 * Math.cos((i / 120) * Math.PI * 16)]);
+for (const [s, k1, k2, c] of [[1, 'DB9T.7 CANH', 'CANX.CANH', '#e8b800'], [-1, 'DB9T.2 CANL', 'CANX.CANL', '#2e9b4f']]) {
+  const p = [a(k1), [1385, A[k1].y]];
+  for (let i = 0; i <= 120; i++) p.push([1420 + (i / 120) * 290, 170 - s * 14 * Math.cos((i / 120) * Math.PI * 9)]);
   p.push([1740, A[k2].y], a(k2)); draw(p, c, 5);
 }
-title('CANH·CANL 꼬아서 배선', 1450, 115, 20);
+title('CANH·CANL 꼬아서 배선', 1565, 130, 20);
 el('rect', { x: 1762, y: 141, width: 16, height: 28, rx: 5, fill: '#d8b98a', stroke: '#a98a5c' });
 dot(1770, 130, '#e8b800'); dot(1770, 180, '#2e9b4f'); title('100Ω', 1770, 215, 20);
 for (const [x, y, w, t] of chips) {
@@ -138,12 +156,55 @@ for (const [x, y, w, t] of chips) {
 for (let k = 1; k <= 3; k++) el('path', { d: `M${2640 - k * 16},${1128 + k * 14} q${k * 16},${k * 9} ${k * 32},0`, fill: 'none', stroke: '#2674d9', 'stroke-width': 5, 'stroke-linecap': 'round' });
 el('rect', { x: 2545, y: 1205, width: 190, height: 112, rx: 8, fill: '#2b3238' }); el('rect', { x: 2555, y: 1215, width: 170, height: 92, fill: '#5d8fb8' });
 el('path', { d: 'M2520,1340 L2760,1340 L2740,1317 L2540,1317Z', fill: '#8b959b' }); title('진단 PC (BLE 무선)', 2640, 1372, 22);
-['꼭 확인할 점', '1. P2에서 OLED 케이블을 빼고 SDA·SCL만 STM32에 연결합니다. GND·3V3은 연결하지 않습니다. GND는 USB 케이블로 공통입니다.', '2. SDA·SCL은 브레드보드에서 나누어 MPU6050(0x68)과 PCA9685(0x60)가 함께 사용합니다.', '3. 같은 I2C를 쓰는 Jetson의 모터·OLED 프로그램을 끕니다.', '4. STM32 선이나 전원이 빠지면 모터가 마지막 출력을 유지할 수 있습니다. 궤도를 띄우고 시험합니다.', '5. STM32는 Jetson USB로 켭니다. JP5는 U5V, JP1은 제거합니다.', '6. HM-10은 모듈의 전원 표기를 확인합니다. P2와 모듈의 핀 순서는 실물 표기를 따릅니다.']
-  .forEach((t, i) => el('text', { x: 60, y: 1340 + i * 36, 'font-size': i ? 21 : 24, 'font-weight': i ? 400 : 700, fill: '#1d2429' }, t));
-[['#d32f2f', '5V·12V'], ['#f07c1b', '3.3V'], ['#22262a', 'GND'], ['#2674d9', '신호'], ['#0c9aa8', 'SCL'], ['#e8b800', 'CANH'], ['#2e9b4f', 'CANL']].forEach(([c, t], i) => {
-  el('line', { x1: 60 + i * 200, x2: 110 + i * 200, y1: 1605, y2: 1605, stroke: c, 'stroke-width': 8 });
-  el('text', { x: 120 + i * 200, y: 1612, 'font-size': 20, fill: '#1d2429' }, t);
+['꼭 확인할 점', '1. USB2CAN의 DB9에 단자대를 끼우고 위 줄 7번 CANH, 아래 줄 2번 CANL·3번 GND에 선을 조입니다. USB2CAN은 Micro USB 케이블로 Jetson에 연결합니다.', '2. P2에서 OLED 케이블을 빼고 SDA·SCL만 STM32에 연결합니다. GND·3V3은 연결하지 않습니다. GND는 USB 케이블로 공통입니다.', '3. SDA·SCL은 브레드보드에서 나누어 MPU6050(0x68)과 PCA9685(0x60)가 함께 사용합니다.', '4. 같은 I2C를 쓰는 Jetson의 모터·OLED 프로그램을 끕니다.', '5. STM32 선이나 전원이 빠지면 모터가 마지막 출력을 유지할 수 있습니다. 궤도를 띄우고 시험합니다.', '6. STM32는 Jetson USB로 켭니다. JP5는 U5V, JP1은 제거합니다.', '7. HM-10은 모듈의 전원 표기를 확인합니다. P2와 모듈의 핀 순서는 실물 표기를 따릅니다.', '8. 맨 위 SayPark 확장(점선)은 W4 계획입니다. CAN 인터페이스·전원·마이크가 정해지면(#96, #114, #121) 실선과 실제 핀으로 바꿉니다.']
+  .forEach((t, i) => el('text', { x: 60, y: 1318 + i * 33, 'font-size': i ? 21 : 24, 'font-weight': i ? 400 : 700, fill: '#1d2429' }, t));
+[['#d32f2f', '5V·12V'], ['#f07c1b', '3.3V'], ['#22262a', 'GND'], ['#2674d9', '신호'], ['#0c9aa8', 'SCL'], ['#e8b800', 'CANH'], ['#2e9b4f', 'CANL'], ['#8647c7', 'SPI/USB (계획)']].forEach(([c, t], i) => {
+  el('line', { x1: 60 + i * 200, x2: 110 + i * 200, y1: 1615, y2: 1615, stroke: c, 'stroke-width': 8 });
+  el('text', { x: 120 + i * 200, y: 1622, 'font-size': 20, fill: '#1d2429' }, t);
 });
+el('line', { x1: 1800, x2: 1850, y1: 1615, y2: 1615, stroke: '#5b6b78', 'stroke-width': 6, 'stroke-dasharray': '10 6' });
+el('text', { x: 1860, y: 1622, 'font-size': 20, fill: '#1d2429' }, '점선: SayPark 계획(미확정)');
+// SayPark 확장 영역 (W4 계획, 점선 = 미확정). 좌표는 화면 맨 위 기준입니다.
+top('rect', { x: 20, y: 12, width: 2860, height: 278, rx: 12, fill: '#f3f6f8', stroke: '#9fb0bb', 'stroke-width': 2, 'stroke-dasharray': '12 8' });
+top('text', { x: 44, y: 50, 'font-size': 24, 'font-weight': 700, fill: '#1d2429' }, 'SayPark 확장 노드 (W4 계획 · 점선은 미확정)');
+const plan = (pts, c, w = 4.5) => {
+  const d = 'M' + pts.map((p) => p.join(',')).join('L');
+  top('path', { d, fill: 'none', stroke: '#fff', 'stroke-width': w + 4 });
+  top('path', { d, fill: 'none', stroke: c, 'stroke-width': w, 'stroke-dasharray': '12 7', 'stroke-linecap': 'round' });
+};
+const pblock = (x, y, w, h, t, subs, fill = '#ffffff') => {
+  top('rect', { x, y, width: w, height: h, rx: 8, fill, stroke: '#5b6b78', 'stroke-width': 2, 'stroke-dasharray': '8 5' });
+  top('text', { x: x + 14, y: y + 26, 'font-size': 19, 'font-weight': 700, fill: '#1d2429' }, t);
+  subs.forEach((s2, i) => top('text', { x: x + 14, y: y + 50 + i * 21, 'font-size': 15, fill: '#4a5862' }, s2));
+};
+const ptag = (x, y, t) => {
+  const w = t.length * 9 + 14;
+  top('rect', { x: x - w / 2, y: y - 12, width: w, height: 24, rx: 5, fill: '#1d2429' });
+  top('text', { x, y: y + 5, 'font-size': 15, fill: '#fff', 'text-anchor': 'middle', 'font-family': 'Consolas,monospace' }, t);
+};
+// 선을 먼저 그리고 블록을 위에 올립니다.
+plan([[380, 100], [520, 100]], '#d32f2f', 6); plan([[380, 175], [520, 175]], '#9aa4ab', 6); plan([[380, 250], [520, 250]], '#2674d9');
+plan([[900, 115], [1000, 115]], '#9aa4ab', 6); plan([[900, 222], [1100, 222]], '#8647c7');
+plan([[1720, 200], [1752, 200], [1752, 430]], '#e8b800'); plan([[1720, 240], [1800, 240], [1800, 480]], '#2e9b4f');
+pblock(60, 66, 320, 64, 'Pi 5 전원 (USB-C 5V, 미정)', ['AGV 배터리 분기 또는 보조배터리 · #121']);
+pblock(60, 142, 320, 64, 'Pi 카메라 모듈 (CSI 22핀)', ['색 칸 촬영 · 각도 #108 · 동작 #111']);
+pblock(60, 218, 320, 64, 'I2S MEMS 마이크 (예: INMP441)', ['음성 명령 입력 · 모델 확정 필요 · #111']);
+pblock(520, 74, 380, 196, 'Raspberry Pi 5 (8GB, 보유)', ['STT · agv-qwen3 명령 해석', '색 칸 인식(OpenCV HSV) · TTS', 'PI_HEARTBEAT 100ms', '모터 명령 없음 · STM32에는', '정지 요청(PI_STOP_REQUEST)만'], '#eef7f0');
+pblock(1000, 80, 300, 72, 'USB 스피커', ['TTS 안내 · 전원 사용량 확인 · #111']);
+pblock(1100, 172, 620, 96, 'Pi 5 CAN 인터페이스 (미정 · #96)', ['MCP2515 + 3.3V 트랜시버(SPI) 또는 USB-CAN', '버스 중간 노드라 종단 저항 끔 · can0 500kbps'], '#f4effb');
+ptag(450, 100, 'USB-C'); ptag(450, 175, 'CSI'); ptag(450, 250, 'I2S'); ptag(950, 115, 'USB'); ptag(1000, 222, 'SPI 또는 USB');
+top('text', { x: 1815, y: 330, 'font-size': 17, 'font-weight': 700, fill: '#6b4fa0' }, 'Pi 5 CAN 분기: 트랜시버 쪽에서 짧게');
+for (const [x, y, c] of [[1752, 430, '#e8b800'], [1800, 480, '#2e9b4f']]) top('circle', { cx: x, cy: y, r: 7, fill: c, stroke: '#fff', 'stroke-width': 2 });
+// 배선·부품 관련 열린 이슈 (2026-12-21 기준)
+top('rect', { x: 1880, y: 26, width: 984, height: 252, rx: 10, fill: '#fff', stroke: '#c9d2d8', 'stroke-width': 2 });
+top('text', { x: 1900, y: 56, 'font-size': 20, 'font-weight': 700, fill: '#1d2429' }, '배선·부품 관련 열린 이슈 (2026-12-21 기준)');
+[['W3 실물 배선 확인', ['#70 SN65HVD230·USB2CAN 수령 확인', '#72 Jetson I2C 점유 해제 후 0x60·0x68 검색', '#89 PCA9685 모터 채널 0~3 실측', '#73 궤도 띄우고 정지·전진·좌우 출력', '#74 초음파 거리·IMU 기울기 실측', '#75 HM-10 BLE 고장코드 조회', '#42 CAN 실제 버스 왕복']],
+ ['W4 SayPark 부품·장착', ['#114 Pi 5 추가 부품 구매 결정', '#96 Pi 5 CAN 인터페이스·can0 설정', '#111 카메라·마이크·스피커 동작', '#108 Pi 카메라 장착 각도·시야', '#117 장착부·방열 패널 3D 출력', '#121 Pi 5 전원·소비 전류 측정']]]
+  .forEach(([h, items], c) => {
+    const x = 1900 + c * 490;
+    top('text', { x, y: 86, 'font-size': 17, 'font-weight': 700, fill: c ? '#6b4fa0' : '#12615f' }, h);
+    items.forEach((t, i) => top('text', { x, y: 112 + i * 24, 'font-size': 16, fill: '#1d2429' }, t));
+  });
 document.title = errs.length ? 'ERR ' + errs.join(' / ') : 'OK';
 if (errs.length) el('text', { x: 40, y: 30, 'font-size': 26, fill: 'red' }, errs.join(' / '));
 </script></body></html>

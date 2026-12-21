@@ -1,0 +1,31 @@
+{
+  "camera_angle": 25,
+  "camera_width": 224,
+  "camera_height": 224,
+  "checkpoint": "model/road_best.pt",
+  "auto_method": "hybrid",
+
+  "base_speed": 0.3,
+  "slow_gain": 0.06,
+  "steer_gain": 0.19,
+  "steer_limit": 0.15,
+  "min_y": 0.45,
+  "confidence": 0.75,
+  "tape_agreement": 0.45,
+  "slow_at_x": 0.65,
+
+  "manual_speed": 0.3,
+  "manual_turn": 0.2,
+  "manual_pulse": 0.6,
+  "motor_limit": 0.5,
+
+  "frame_timeout": 0.4,
+  "prediction_timeout": 0.4,
+  "control_hz": 20,
+  "ui_hz": 5,
+
+  "max_speed_mps": 0.35,
+  "max_steer_deg": 45,
+  "history_size": 15,
+  "log_dir": "logs"
+}

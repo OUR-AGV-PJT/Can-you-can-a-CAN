@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 파스텔 디자인 (Figma: PJT13 Qt Remote Controller - Pastel). 색·모서리 스타일은 mainwindow.py의 STYLE_SHEET에 있습니다. -->
+<ui version="4.0">
+ <class>MainWindow</class>
+ <widget class="QMainWindow" name="MainWindow">
+  <property name="geometry">
+   <rect><x>0</x><y>0</y><width>800</width><height>480</height></rect>
+  </property>
+  <property name="sizePolicy">
+   <sizepolicy hsizetype="Fixed" vsizetype="Fixed"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy>
+  </property>
+  <property name="minimumSize"><size><width>800</width><height>480</height></size></property>
+  <property name="maximumSize"><size><width>800</width><height>480</height></size></property>
+  <property name="windowTitle"><string>GUI Remote Controller</string></property>
+  <widget class="QWidget" name="centralwidget">
+   <!-- 상단 헤더 -->
+   <widget class="QLabel" name="logoLabel">
+    <property name="geometry"><rect><x>16</x><y>12</y><width>32</width><height>32</height></rect></property>
+    <property name="text"><string>A</string></property>
+    <property name="alignment"><set>Qt::AlignCenter</set></property>
+   </widget>
+   <widget class="QLabel" name="titleLabel">
+    <property name="geometry"><rect><x>56</x><y>8</y><width>300</width><height>26</height></rect></property>
+    <property name="text"><string>AGV Remote Controller</string></property>
+   </widget>
+   <widget class="QLabel" name="subtitleLabel">
+    <property name="geometry"><rect><x>57</x><y>32</y><width>240</width><height>18</height></rect></property>
+    <property name="text"><string>PJT13 · 서울 20반</string></property>
+   </widget>
+   <widget class="QLabel" name="fbPill">
+    <property name="geometry"><rect><x>452</x><y>16</y><width>108</width><height>24</height></rect></property>
+    <property name="text"><string>● Firebase</string></property>
+    <property name="alignment"><set>Qt::AlignCenter</set></property>
+   </widget>
+   <widget class="QLabel" name="llmPill">
+    <property name="geometry"><rect><x>566</x><y>16</y><width>100</width><height>24</height></rect></property>
+    <property name="text"><string>● LLM</string></property>
+    <property name="alignment"><set>Qt::AlignCenter</set></property>
+   </widget>
+   <widget class="QPushButton" name="startBtn">
+    <property name="geometry"><rect><x>676</x><y>10</y><width>108</width><height>36</height></rect></property>
+    <property name="text"><string>START</string></property>
+   </widget>
+   <!-- command Table 카드 -->
+   <widget class="QFrame" name="commandCard">
+    <property name="geometry"><rect><x>16</x><y>60</y><width>380</width><height>200</height></rect></property>
+    <widget class="QLabel" name="commandChip">
+     <property name="geometry"><rect><x>14</x><y>14</y><width>8</width><height>22</height></rect></property>
+    </widget>
+    <widget class="QLabel" name="label">
+     <property name="geometry"><rect><x>30</x><y>12</y><width>200</width><height>26</height></rect></property>
+     <property name="text"><string>Command Table</string></property>
+    </widget>
+    <widget class="QLabel" name="commandHint">
+     <property name="geometry"><rect><x>256</x><y>14</y><width>110</width><height>22</height></rect></property>
+     <property name="text"><string>최근 15개</string></property>
+     <property name="alignment"><set>Qt::AlignRight|Qt::AlignVCenter</set></property>
+    </widget>
+    <widget class="QPlainTextEdit" name="commandTable">
+     <property name="geometry"><rect><x>14</x><y>46</y><width>352</width><height>140</height></rect></property>
+     <property name="readOnly"><bool>true</bool></property>
+     <property name="lineWrapMode"><enum>QPlainTextEdit::NoWrap</enum></property>
+    </widget>
+   </widget>
+   <!-- sensing Table 카드 -->
+   <widget class="QFrame" name="sensingCard">
+    <property name="geometry"><rect><x>404</x><y>60</y><width>380</width><height>200</height></rect></property>
+    <widget class="QLabel" name="sensingChip">
+     <property name="geometry"><rect><x>14</x><y>14</y><width>8</width><height>22</height></rect></property>
+    </widget>
+    <widget class="QLabel" name="label_2">
+     <property name="geometry"><rect><x>30</x><y>12</y><width>200</width><height>26</height></rect></property>
+     <property name="text"><string>Sensing Table</string></property>
+    </widget>
+    <widget class="QPlainTextEdit" name="sensingTable">
+     <property name="geometry"><rect><x>14</x><y>46</y><width>352</width><height>140</height></rect></property>
+     <property name="readOnly"><bool>true</bool></property>
+    </widget>
+   </widget>
+   <!-- 방향 패드 카드 -->
+   <widget class="QFrame" name="driveCard">
+    <property name="geometry"><rect><x>16</x><y>268</y><width>380</width><height>184</height></rect></property>
+    <widget class="QLabel" name="driveChip">
+     <property name="geometry"><rect><x>14</x><y>14</y><width>8</width><height>22</height></rect></property>
+    </widget>
+    <widget class="QLabel" name="driveLabel">
+     <property name="geometry"><rect><x>30</x><y>12</y><width>100</width><height>26</height></rect></property>
+     <property name="text"><string>Drive</string></property>
+    </widget>
+    <widget class="QPushButton" name="goBtn">
+     <property name="geometry"><rect><x>142</x><y>14</y><width>96</width><height>44</height></rect></property>
+     <property name="text"><string>Go</string></property>
+    </widget>
+    <widget class="QPushButton" name="leftBtn">
+     <property name="geometry"><rect><x>38</x><y>68</y><width>96</width><height>44</height></rect></property>
+     <property name="text"><string>Left</string></property>
+    </widget>
+    <widget class="QPushButton" name="midBtn">
+     <property name="geometry"><rect><x>142</x><y>68</y><width>96</width><height>44</height></rect></property>
+     <property name="text"><string>Mid</string></property>
+    </widget>
+    <widget class="QPushButton" name="rightBtn">
+     <property name="geometry"><rect><x>246</x><y>68</y><width>96</width><height>44</height></rect></property>
+     <property name="text"><string>Right</string></property>
+    </widget>
+    <widget class="QPushButton" name="backBtn">
+     <property name="geometry"><rect><x>142</x><y>122</y><width>96</width><height>44</height></rect></property>
+     <property name="text"><string>Back</string></property>
+    </widget>
+   </widget>
+   <!-- LLM Prompt 카드 -->
+   <widget class="QFrame" name="llmCard">
+    <property name="geometry"><rect><x>404</x><y>268</y><width>380</width><height>184</height></rect></property>
+    <widget class="QLabel" name="llmChip">
+     <property name="geometry"><rect><x>14</x><y>14</y><width>8</width><height>22</height></rect></property>
+    </widget>
+    <widget class="QLabel" name="label_3">
+     <property name="geometry"><rect><x>30</x><y>12</y><width>200</width><height>26</height></rect></property>
+     <property name="text"><string>LLM Prompt</string></property>
+    </widget>
+    <widget class="QTextEdit" name="LLMPrompt">
+     <property name="geometry"><rect><x>14</x><y>46</y><width>352</width><height>78</height></rect></property>
+     <property name="placeholderText"><string>예) A구역 상자를 B구역으로 옮겨줘</string></property>
+    </widget>
+    <widget class="QPushButton" name="enterBtn">
+     <property name="geometry"><rect><x>14</x><y>132</y><width>352</width><height>38</height></rect></property>
+     <property name="text"><string>Enter</string></property>
+    </widget>
+   </widget>
+  </widget>
+  <widget class="QStatusBar" name="statusbar"/>
+ </widget>
+ <resources/>
+ <connections>
+  <connection><sender>startBtn</sender><signal>clicked()</signal><receiver>MainWindow</receiver><slot>start()</slot></connection>
+  <connection><sender>goBtn</sender><signal>clicked()</signal><receiver>MainWindow</receiver><slot>go()</slot></connection>
+  <connection><sender>leftBtn</sender><signal>clicked()</signal><receiver>MainWindow</receiver><slot>left()</slot></connection>
+  <connection><sender>midBtn</sender><signal>clicked()</signal><receiver>MainWindow</receiver><slot>mid()</slot></connection>
+  <connection><sender>rightBtn</sender><signal>clicked()</signal><receiver>MainWindow</receiver><slot>right()</slot></connection>
+  <connection><sender>backBtn</sender><signal>clicked()</signal><receiver>MainWindow</receiver><slot>back()</slot></connection>
+  <connection><sender>enterBtn</sender><signal>clicked()</signal><receiver>MainWindow</receiver><slot>enter()</slot></connection>
+ </connections>
+ <slots>
+  <slot>start()</slot>
+  <slot>go()</slot>
+  <slot>left()</slot>
+  <slot>mid()</slot>
+  <slot>right()</slot>
+  <slot>back()</slot>
+  <slot>enter()</slot>
+ </slots>
+</ui>
