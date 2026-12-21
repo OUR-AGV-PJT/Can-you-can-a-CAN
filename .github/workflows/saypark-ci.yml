@@ -1,0 +1,40 @@
+# SayPark CI: Pi 5 노드(raspberrypi5/)와 Jetson 브리지(jetson/saypark/) 단위·시나리오 시험
+# - 두 폴더나 이 파일이 바뀔 때만 실행
+name: SayPark CI
+
+on:
+  push:
+    paths:
+      - 'raspberrypi5/**'
+      - 'jetson/saypark/**'
+      - '.github/workflows/saypark-ci.yml'
+  pull_request:
+    paths:
+      - 'raspberrypi5/**'
+      - 'jetson/saypark/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'          # Pi 5 Debian 13 기준 하한
+
+      - name: 의존성 설치
+        run: pip install pytest numpy opencv-python-headless paho-mqtt vermin
+
+      - name: Pi 5 시험
+        run: python -m pytest -q raspberrypi5/tests
+
+      - name: Jetson 브리지 시험 (Pi 5 노드와 시나리오 포함)
+        run: python -m pytest -q jetson/saypark/tests
+
+      - name: Jetson 코드 Python 3.6 문법 검사
+        run: vermin -t=3.6- --no-tips --violations jetson/saypark/saypark_bridge

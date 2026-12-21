@@ -7,7 +7,7 @@
 |---|---|
 | 서비스명 | SayPark (말하는 대로) |
 | 기반 | AGV Boost (Jetson 판단 + STM32 구동 제어 + CAN) |
-| 추가 노드 | Raspberry Pi 5 (음성·비전 온디바이스 AI) |
+| 추가 노드 | Raspberry Pi 5 (음성·비전 온디바이스 AI), Jetson과 **Wi-Fi**로 연결 |
 | AI 기능 | STT → LLM 명령 해석(agv-qwen3) → 색 칸 인식 → TTS |
 | WBS | W4 (#91 ~ #95), 일정·담당 미정 |
 
@@ -17,7 +17,7 @@
 2. [유지·제외·추가 범위](#2-유지제외추가-범위)
 3. [시스템 구성](#3-시스템-구성)
 4. [AI 기능](#4-ai-기능)
-5. [CAN 메시지 추가 계획](#5-can-메시지-추가-계획)
+5. [Pi 5 ↔ Jetson 메시지 계획 (Wi-Fi)](#5-pi-5--jetson-메시지-계획-wi-fi)
 6. [안전 원칙](#6-안전-원칙)
 7. [추가 부품](#7-추가-부품)
 8. [LLM 모델 비교 결과 (PJT12)](#8-llm-모델-비교-결과-pjt12)
@@ -53,9 +53,9 @@
 ```mermaid
 flowchart LR
     V["작업자 음성<br/>'3번 칸에 주차해'"] --> PI["Raspberry Pi 5 (신규)<br/>마이크 → STT → agv-qwen3<br/>Pi 카메라 → 색 칸 인식<br/>TTS → 스피커"]
-    PI <-- CAN --> J["Jetson Nano<br/>키트 카메라 → 선 따라가기<br/>칸 정보 + 목표 결합"]
+    PI <-- "Wi-Fi (MQTT)" --> J["Jetson Nano<br/>키트 카메라 → 선 따라가기<br/>칸 정보 + 목표 결합"]
     J <-- CAN --> S["STM32 F103RB<br/>모터 I2C 제어<br/>비상정지·페일세이프·고장 진단"]
-    PI -. "정지 요청만" .-> S
+    PI -. "정지 요청 → Jetson이 STOP_REQUEST로 전달" .-> J
     S --> M["PCA9685 → 구동 모터"]
 ```
 
@@ -66,7 +66,11 @@ flowchart LR
 | Raspberry Pi 5 (신규) | STT, LLM 명령 해석, 색 칸 인식, TTS, Pi 하트비트 | Pi 카메라 모듈 (색 칸 촬영) | 인포테인먼트 + 보조 인지 제어기 |
 | 진단 PC | BLE 고장코드 조회·삭제 | - | 정비 진단기 |
 
-- **CAN 버스**: 500kbps 버스 하나에 Jetson(USB2CAN), STM32(SN65HVD230), Pi 5(신규 CAN 인터페이스)가 연결됩니다. Pi 5는 버스 중간 노드라 종단 저항을 끕니다.
+- **통신 구성 (2026-12-21 결정)**: Pi 5와 Jetson은 **Wi-Fi**로 연결합니다. CAN 버스는 지금처럼 Jetson(USB2CAN)과 STM32(SN65HVD230) 두 노드만 둡니다.
+  - Pi 5용 CAN 인터페이스(MCP2515·USB-CAN)를 사지 않아도 되고, CAN 배선과 종단 저항은 바뀌지 않습니다.
+  - Pi 5의 정지 요청은 Jetson이 받아 기존 `STOP_REQUEST`(0x110, `StopReason`=OPERATOR)로 STM32에 전달합니다. STM32와 DBC는 바꾸지 않아도 됩니다.
+  - Wi-Fi는 지연이 일정하지 않으므로 주행 명령·비상정지에는 쓰지 않습니다. 비상정지와 하트비트 페일세이프는 지금처럼 CAN과 STM32가 맡습니다.
+  - 연결 방식(실습실 공유기, 휴대용 공유기, Pi 5 AP 모드)은 시험 장소에서 정합니다.
 - **두 카메라 병렬 처리**:
   - 키트 카메라는 25° 고정 각도로 선 따라가기를 계속합니다. 서보 각도를 바꾸지 않으므로 PJT08의 약 2초 전환 정지가 생기지 않습니다.
   - Pi 5 카메라는 차체 앞쪽 아래를 향해 고정하고, OpenCV HSV 색 분할로 칸 색과 번호를 찾아 `SLOT_STATUS`로 100ms마다 보냅니다.
@@ -88,31 +92,40 @@ flowchart LR
 - **데이터**: 명령 문장 30개 이상을 두 사람이 녹음하고 정답 JSON을 만듭니다. 색 칸은 조명 3종 × 거리 3단계로 촬영해 HSV 기준값을 정합니다.
 - **목표 수치** (실측 후 조정): 말 끝에서 확인 안내까지 5초 이내, 명령 해석 완전 일치율 90% 이상, 색 칸 인식 정확도 95% 이상
 
-## 5. CAN 메시지 추가 계획
+## 5. Pi 5 ↔ Jetson 메시지 계획 (Wi-Fi)
 
-> 아직 `can/control.dbc`에 반영하지 않은 **계획안**입니다. 기존 메시지(0x010~0x400)는 그대로 두고 신규 ID만 추가합니다. 반영 작업은 WBS 4.1에서 합니다.
+> Pi 5와 Jetson 사이 메시지는 **Wi-Fi(MQTT, JSON)** 로 주고받는 계획안입니다. `can/control.dbc`에는 추가하지 않습니다. 브로커(mosquitto)는 Jetson에 두는 것을 기본으로 하고, 반영 작업은 WBS 4.1에서 합니다.
 
-| ID | 메시지 | 송신 → 수신 | 주기 | 주요 신호 |
-|---|---|---|---|---|
-| 0x010 | ESTOP_STATUS (기존) | STM32 → 전체 | 이벤트 + 10ms | 비상정지 여부·원인 → Pi 5가 TTS로 안내 |
-| 0x080 | JETSON_HEARTBEAT (기존) | Jetson → STM32 | 20ms | 롤링 카운터 |
-| 0x100 | DRIVE_CMD (기존) | Jetson → STM32 | 20ms | 목표 출력, 조향량 (모터 명령은 Jetson만 송신) |
-| 0x110 | STOP_REQUEST (기존) | Jetson → STM32 | 이벤트 | 표지판 인식 등 정지 요청 |
-| 0x111 | PI_STOP_REQUEST (신규) | Pi 5 → STM32 | 이벤트 | 음성 "정지" 키워드 정지 요청 |
-| 0x180 | NAV_GOAL (신규) | Pi 5 → Jetson | 이벤트 | 동작(park/go/avoid/resume), 목표 칸, 회피 색·칸 비트마스크 |
-| 0x190 | SLOT_STATUS (신규) | Pi 5 → Jetson | 100ms | 인식한 칸 ID·색, 차체 기준 위치, 신뢰도, 롤링 카운터 |
-| 0x1A0 | NAV_STATUS (신규) | Jetson → Pi 5 | 100ms | 내비게이션 상태(이동·도착·우회·실패) → TTS 안내 |
-| 0x480 | PI_HEARTBEAT (신규) | Pi 5 → Jetson | 100ms | 롤링 카운터, 음성·비전 프로세스 상태 |
-| 0x490 | VOICE_STATE (신규) | Pi 5 → 전체 | 이벤트 | STT·LLM 처리 시간, 해석 결과 코드 (로그용) |
+| 메시지 (MQTT 토픽) | 송신 → 수신 | 주기 | 주요 내용 |
+|---|---|---|---|
+| `saypark/pi/stop` (PI_STOP_REQUEST) | Pi 5 → Jetson | 이벤트 | 음성 "정지" 키워드 정지 요청. Jetson이 CAN `STOP_REQUEST`(0x110, OPERATOR)로 STM32에 전달 |
+| `saypark/nav/goal` (NAV_GOAL) | Pi 5 → Jetson | 이벤트 | 동작(park/go/avoid/resume), 목표 칸, 회피 색·칸 |
+| `saypark/slot/status` (SLOT_STATUS) | Pi 5 → Jetson | 100ms | 인식한 칸 ID·색, 차체 기준 위치, 신뢰도, 순번, 송신 시각 |
+| `saypark/nav/status` (NAV_STATUS) | Jetson → Pi 5 | 100ms | 내비게이션 상태(이동·도착·우회·실패), 비상정지 여부·원인(CAN `ESTOP_STATUS`에서 가져옴) → TTS 안내 |
+| `saypark/pi/heartbeat` (PI_HEARTBEAT) | Pi 5 → Jetson | 100ms | 순번, 음성·비전 프로세스 상태 |
+| `saypark/pi/voice` (VOICE_STATE) | Pi 5 → Jetson | 이벤트 | STT·LLM 처리 시간, 해석 결과 코드 (로그용) |
 
-- **0x110과 0x111을 나눈 이유**: CAN은 같은 ID를 두 노드가 보내면 중재가 깨지므로, 송신 노드가 다른 정지 요청은 ID를 따로 둡니다.
-- **버스 부하**: 신규 주기 메시지는 초당 약 30개입니다. 8바이트로 가정해도 약 0.7%가 늘어, 현재 DBC 기준 부하(약 3~4%, [DBC.md 7장](DBC.md#7-버스-부하))와 합쳐 5% 미만입니다.
-- **STM32 영향**: `PI_STOP_REQUEST` 수신 처리, 정지 원인 코드(`EstopCause`) 추가, 해제 조건 구현이 필요합니다.
+- **CAN 쪽 변경 없음**: 기존 메시지(0x010~0x400)를 그대로 씁니다. Pi 5 정지 요청은 기존 `StopReason` 값 `OPERATOR`(3)로 보내므로 STM32 펌웨어와 DBC를 고치지 않습니다.
+- **오래된 정보 버리기**: 모든 메시지에 순번과 송신 시각을 넣습니다. Jetson은 300ms보다 오래된 `SLOT_STATUS`를 쓰지 않습니다.
+- **Pi 하트비트 타임아웃**: Wi-Fi 지연을 고려해 실측 후 정합니다(초안 500ms). 끊기면 Jetson이 내비게이션 목표를 취소하고 선 따라가기 기본 주행으로 돌아가거나 정지합니다.
+- **QoS**: 정지 요청과 목표는 QoS 1(최소 한 번 전달), 주기 메시지는 QoS 0으로 둡니다.
+
+### 5.1 구현 위치 (2026-12-21)
+
+| 위치 | 내용 |
+|---|---|
+| [raspberrypi5/](../raspberrypi5/README.md) | Pi 5 노드: 녹음·STT(whisper.cpp), 명령 해석(키워드 정지 → 규칙 → agv-qwen3), TTS(espeak-ng), 색 칸 인식(OpenCV HSV), MQTT 송수신 |
+| [jetson/saypark/](../jetson/saypark/README.md) | Jetson 브리지: MQTT 수신, 목표 칸 도착·피할 칸 판단(Navigator), CAN 게이트웨이 `request_stop(OPERATOR)` 전달, Pi 하트비트 감시, NAV_STATUS 송신 |
+| `.github/workflows/saypark-ci.yml` | 두 폴더 단위 시험(69개)과 Jetson 코드 Python 3.6 문법 검사 |
+
+- 메시지 정의(`protocol.py`)와 MQTT 연결(`mqtt_link.py`)은 두 폴더에 같은 파일로 두고, 시험에서 내용이 같은지 확인합니다.
+- 하드웨어 확인(마이크·스피커·카메라 #111, HSV 기준값 #113, 실차 통합 #110)은 남아 있습니다.
 
 ## 6. 안전 원칙
 
 - 모터 명령(`DRIVE_CMD`)은 **Jetson만** 보냅니다. Pi 5는 목표와 칸 정보만 보내고 모터를 직접 움직이지 않습니다.
-- Pi 5가 STM32에 보낼 수 있는 것은 **정지 요청(`PI_STOP_REQUEST`)뿐**입니다. 정지는 안전한 방향이므로 경로를 하나 더 열어 둡니다.
+- Pi 5가 보낼 수 있는 제어 요청은 **정지 요청(`PI_STOP_REQUEST`)뿐**입니다. Wi-Fi로 Jetson에 보내고, Jetson이 CAN `STOP_REQUEST`로 STM32에 전달합니다.
+- Wi-Fi는 지연과 끊김이 있으므로 주행 명령과 비상정지 경로에는 쓰지 않습니다. 비상정지(약 61ms)와 하트비트 페일세이프는 CAN과 STM32가 단독으로 처리합니다.
 - 음성 해석이 애매하거나 `unknown`이면 실행하지 않고 TTS로 다시 묻습니다.
 - AI 처리(STT·LLM·TTS)가 느려져도 주행 제어와 비상정지 주기에는 영향이 없습니다. 이것이 Pi 5를 별도 노드로 둔 이유입니다.
 
@@ -124,7 +137,7 @@ flowchart LR
 | Raspberry Pi 카메라 모듈 | 색 칸 촬영 | CSI (Pi 5 전용 22핀 케이블) | 모듈 종류 확인 필요 |
 | I2S MEMS 마이크 (예: INMP441) | 음성 명령 입력 | GPIO I2S | 모델 확정 필요 |
 | USB 스피커 | TTS 음성 안내 | USB | 전원 사용량 확인 |
-| Pi 5용 CAN 인터페이스 | CAN 버스 연결 | SPI(MCP2515 + 3.3V 트랜시버) 또는 USB-CAN | 시중 MCP2515 모듈은 대부분 5V 트랜시버(TJA1050)라 3.3V 제품 확인, 종단 저항 끔 |
+| Wi-Fi 연결 | Pi 5 ↔ Jetson 통신 | Pi 5 내장 Wi-Fi, Jetson 내장 Wi-Fi(JETANK 안테나) | 공유기(실습실 또는 휴대용) 또는 Pi 5 AP 모드 중 선택. Pi 5용 CAN 인터페이스는 **사지 않음** (2026-12-21 Wi-Fi로 결정) |
 | Pi 5 전원 | Pi 5 구동 | USB-C 5V | AGV 배터리 분기 또는 별도 보조배터리 결정 필요 |
 
 ## 8. LLM 모델 비교 결과 (PJT12)
@@ -152,7 +165,7 @@ flowchart LR
 |---|---|---|---|
 | 1~4단계 | W1~W3 | AGV Boost 구축 | CAN·펌웨어·구동 제어 이관·로그·자율주행 통합 (2026-12-03 ~ 12-23) |
 | 사전 | 4.0 #91 | 범위·일정 확정 | 일정 연장·병행 합의, 담당 지정, 필수·선택 범위, Pi 정지 요청 해제 조건 |
-| 5단계 | 4.1 #92 | Pi 5 노드 준비 | Pi 5 CAN 연결, DBC 확장, STM32 정지 요청 처리, 카메라·마이크·스피커 확인, 장착부 3D 출력 |
+| 5단계 | 4.1 #92 | Pi 5 노드 준비 | Pi 5 ↔ Jetson Wi-Fi(MQTT) 연결, Jetson 정지 요청 전달, 카메라·마이크·스피커 확인, 장착부 3D 출력 |
 | 6단계 | 4.2 #93 | 음성 파이프라인 | STT·TTS 모델 비교, agv-qwen3 내비게이션 명령 확장, 키워드 즉시 정지 |
 | 7단계 | 4.3 #94 | 색 칸 인식 | 칸 색·번호 촬영 데이터, HSV 기준값, `SLOT_STATUS` 송신 |
 | 8단계 | 4.4 #95 | 통합 시연 | Jetson 판단 결합(목표 칸 정지, 회피), SIL 시나리오 추가, 실차 시험 |
@@ -167,13 +180,13 @@ flowchart LR
 |---|---|---|
 | 일정 | 기존 WBS(12-23 종료) 이후 연장 또는 병행 여부 팀 합의 | 4.1~4.4 범위 |
 | 담당 | 노드별(Pi 5·Jetson·STM32) 담당 지정 | Issue 담당자 |
-| Pi 5 CAN 연결 방식 | MCP2515 모듈의 3.3V 호환 여부, USB-CAN 추가 구매 비용 비교 | 부품 구매, 드라이버 설정 |
+| Wi-Fi 연결 방식 | 시험 장소의 공유기 사용 가능 여부, 휴대용 공유기 또는 Pi 5 AP 모드 비교, 왕복 지연 실측 | Pi 하트비트 타임아웃, 칸 정보 지연 |
 | Pi 5 전원 | STT·LLM 동시 부하 시 소비 전류 측정 | AGV 배터리 분기 가능 여부 |
 | Pi 5 처리 속도 | RAM 8GB 확인, LLM 평균 6.15초 실측. STT·TTS 단계별 처리 시간 측정 남음 | 당장은 Pi 5 로컬 LLM 사용, 원격 LLM 구조는 개선 과제(#128) |
 | STT·TTS 모델 | 한국어 명령 30문장 인식률, TTS 생성 시간 비교 | 음성 응답 지연 목표(5초) 달성 여부 |
 | 색 칸 규격 | 칸 크기·색·번호 표식, 조명 조건 시험 | 인식 정확도, 정지 위치 오차 |
 | 카메라 장착 위치 | Pi 카메라 시야각과 차체 앞 바닥 거리 측정 | 칸 인식 범위, 정지 타이밍 |
-| Pi 정지 요청 해제 조건 | 해제 신호(음성 "출발"→Jetson 경유 등)와 기존 ESTOP 해제 규칙(DriveMode=STOP) 정리 | STM32 SafetyMgr, DBC `EstopCause` |
+| Pi 정지 요청 해제 조건 | 해제 신호(음성 "출발"→Jetson이 `STOP_REQUEST` 해제)와 기존 ESTOP 해제 규칙(DriveMode=STOP) 정리 | Jetson 게이트웨이, STM32 SafetyMgr |
 | 갈림길·회피 경로 | PJT08 주행은 선 하나만 따라가므로 경로 선택 기능이 없음. 범위 축소("피할 칸 앞 정지") 또는 별도 작업 | 4.4 작업량 |
 
 ## 11. 참고 자료

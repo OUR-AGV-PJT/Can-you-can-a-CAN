@@ -1,0 +1,5 @@
+# Jetson Nano (JetPack 4.5, Python 3.6). CAN 게이트웨이(agv_can)는 jetson/requirements.txt (PR #90)
+paho-mqtt>=1.5,<2.0
+# 브로커는 apt로 설치: sudo apt install -y mosquitto mosquitto-clients
+# 시험 (PC)
+pytest
