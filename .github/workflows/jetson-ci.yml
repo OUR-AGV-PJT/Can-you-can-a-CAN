@@ -1,0 +1,99 @@
+# Jetson CI: 게이트웨이·로거 단위 시험, Python 3.6 문법 검사, 펌웨어 SIL과 게이트웨이 왕복 시험 (#13, #38, #67)
+# - jetson/, can/, firmware/, 이 파일이 바뀔 때만 실행
+name: Jetson CI
+
+on:
+  push:
+    paths:
+      - 'jetson/**'
+      - 'can/**'
+      - 'firmware/**'
+      - '.github/workflows/jetson-ci.yml'
+  pull_request:
+    paths:
+      - 'jetson/**'
+      - 'can/**'
+      - 'firmware/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # 단위 시험: PC의 최신 python-can과 Jetson(JetPack 4.5)에 맞춘 python-can 3.3 두 가지로 실행
+  unit-test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: 최신 라이브러리
+            deps: python-can cantools pytest
+          - name: Jetson 버전 (python-can 3.3.4, cantools 37.2.0)
+            deps: python-can==3.3.4 cantools==37.2.0 "setuptools<70" pytest
+    name: 단위 시험 (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: 설치
+        run: pip install ${{ matrix.deps }}
+      - name: 시험
+        run: python -m pytest -q jetson/tests
+
+  # Jetson Nano(JetPack 4.5)의 Python 3.6에서 돌아가는 문법만 썼는지 검사
+  py36-syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: vermin
+        run: |
+          pip install vermin
+          vermin --no-tips --violations -t=3.6- jetson/gateway_py jetson/logger jetson/tests
+
+  # 실제 펌웨어(ecu_sim)와 게이트웨이를 vcan0에서 왕복 시험
+  sil-gateway:
+    runs-on: ubuntu-latest
+    needs: unit-test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 도구 설치
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build can-utils
+          sudo modprobe vcan || (sudo apt-get install -y linux-modules-extra-$(uname -r) && sudo modprobe vcan)
+          sudo ip link add dev vcan0 type vcan
+          sudo ip link set up vcan0
+          pip install python-can cantools
+
+      - name: ecu_sim 빌드
+        working-directory: firmware
+        run: |
+          cmake --preset sil
+          cmake --build --preset sil
+
+      - name: 게이트웨이 SIL 시험
+        run: python3 jetson/tests/sil_gateway.py --out sil-gateway
+
+      - name: 하트비트 주기 측정 (로거 fsync + CPU 부하)
+        run: |
+          echo '### 하트비트 주기' >> $GITHUB_STEP_SUMMARY
+          echo '| 조건 | ID | 개수 | 평균 | 최대 | 99% | 1.5배 초과 |' >> $GITHUB_STEP_SUMMARY
+          echo '|---|---|---|---|---|---|---|' >> $GITHUB_STEP_SUMMARY
+          python3 jetson/tests/hb_jitter.py --seconds 5 --label "로거만" >> $GITHUB_STEP_SUMMARY
+          python3 jetson/tests/hb_jitter.py --seconds 5 --fsync --flush-sec 0.05 --cpu 2 --disk --label "fsync + 부하" >> $GITHUB_STEP_SUMMARY
+
+      - name: 결과 요약
+        if: always()
+        run: cat sil-gateway/*_gateway.md >> $GITHUB_STEP_SUMMARY || true
+
+      - name: 결과 보관
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sil-gateway
+          path: sil-gateway/
