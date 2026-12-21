@@ -10,8 +10,8 @@ eval_commands.jsonl의 문장을 해석해 정답과 비교하고, 결과를 마
 지표
   - 형식 성공률: LLM 답에서 JSON을 꺼내 protocol.check_goal을 통과한 비율(--llm-only).
                  규칙·파이프라인은 "해석 결과를 낸 비율"(unknown이 아닌 답 + 정답이 unknown인데 unknown이라 한 경우)
-  - 필드 정확도: action·slot·avoid(색 순서 무시) 3개 필드 중 맞은 비율
-  - 완전 일치율: 3개 필드가 모두 맞은 비율
+  - 필드 정확도: action·color(목표 색)·slot·avoid(색 순서 무시) 4개 필드 중 맞은 비율
+  - 완전 일치율: 4개 필드가 모두 맞은 비율
   - 응답 시간: 문장 하나 해석 시간(ms). 규칙은 1ms 미만, LLM은 Ollama 왕복 시간 포함
 """
 import argparse
@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.dirname(HERE))          # raspberrypi5/ → saypark_p
 from saypark_pi.command import LLM_PROMPT, Command, CommandParser, extract_json, from_json   # noqa: E402
 from saypark_pi.llm_client import OllamaClient                                               # noqa: E402
 
-FIELDS = ("action", "slot", "avoid")
+FIELDS = ("action", "color", "slot", "avoid")
 
 
 def load_cases(path):
@@ -44,15 +44,16 @@ def load_cases(path):
 def predicted(cmd):
     """Command → 비교용 dict (stop·unknown도 action으로 표시)"""
     if cmd.kind == "stop":
-        return {"action": "stop", "slot": None, "avoid": []}
+        return {"action": "stop", "color": None, "slot": None, "avoid": []}
     if cmd.kind == "unknown":
-        return {"action": "unknown", "slot": None, "avoid": []}
-    return {"action": cmd.action, "slot": cmd.slot, "avoid": list(cmd.avoid)}
+        return {"action": "unknown", "color": None, "slot": None, "avoid": []}
+    return {"action": cmd.action, "color": cmd.color, "slot": cmd.slot, "avoid": list(cmd.avoid)}
 
 
 def field_hits(pred, expect):
     return {
         "action": pred["action"] == expect["action"],
+        "color": pred.get("color") == expect.get("color"),
         "slot": pred["slot"] == expect.get("slot"),
         "avoid": sorted(pred["avoid"]) == sorted(expect.get("avoid") or []),
     }
@@ -109,7 +110,7 @@ def summarize(rows, subset=None):
     n = len(sel)
     field_total = sum(sum(r["hits"].values()) for r in sel)
     ms = [r["ms"] for r in sel]
-    return {"n": n, "valid": sum(r["valid"] for r in sel) / n, "field": field_total / (3.0 * n),
+    return {"n": n, "valid": sum(r["valid"] for r in sel) / n, "field": field_total / (float(len(FIELDS)) * n),
             "exact": sum(r["exact"] for r in sel) / n, "avg_ms": sum(ms) / n, "max_ms": max(ms),
             "llm_calls": sum(r["used_llm"] for r in sel)}
 
@@ -120,6 +121,8 @@ def fmt_ms(ms):
 
 def fmt_pred(p):
     out = p["action"]
+    if p.get("color"):
+        out += " " + p["color"]
     if p["slot"] is not None:
         out += " {}".format(p["slot"])
     if p["avoid"]:

@@ -20,10 +20,34 @@ def test_encode_decode_roundtrip():
     {"action": "avoid", "slot": None, "avoid": []},
     {"action": "avoid", "slot": None, "avoid": ["purple"]},
     {"action": "jump", "slot": None, "avoid": []},
+    {"action": "park", "color": "purple", "slot": None, "avoid": []},
+    {"action": "park", "color": "orange", "slot": 2, "avoid": []},       # 색과 번호 중 하나만
+    {"action": "park", "color": "orange", "slot": None, "avoid": ["orange"]},
+    {"action": "go", "color": "red", "slot": None, "avoid": []},
 ])
 def test_bad_goals(body):
     with pytest.raises(protocol.ProtocolError):
         protocol.check_goal(body)
+
+
+def test_color_goal_and_old_slot_goal():
+    body = protocol.goal_body("park", color="orange", avoid=["red"], text="주황색 칸에 주차해")
+    msg = protocol.decode(protocol.TOPIC_NAV_GOAL, protocol.encode(protocol.TOPIC_NAV_GOAL, body, "pi5", 1))
+    assert msg["color"] == "orange" and msg["slot"] is None and msg["avoid"] == ["red"]
+    # color 키가 없던 옛 메시지(칸 번호 목표)도 그대로 받음
+    old = json.dumps({"v": 1, "seq": 1, "action": "park", "slot": 3, "avoid": []})
+    assert protocol.decode(protocol.TOPIC_NAV_GOAL, old)["slot"] == 3
+
+
+def test_five_colors_and_new_states():
+    assert protocol.COLORS == ("red", "orange", "yellow", "green", "blue")
+    for state in ("SEARCH", "FOUND", "REVERSING", "PARKED", "PARK_FAILED"):
+        assert state in protocol.NAV_STATES
+        protocol.decode(protocol.TOPIC_NAV_STATUS, json.dumps({"v": 1, "seq": 1, "state": state}))
+    slot = protocol.slot_body(True, 5, "orange", -0.2, 0.9, 0.8)
+    protocol.decode(protocol.TOPIC_SLOT_STATUS, protocol.encode(protocol.TOPIC_SLOT_STATUS, slot, "pi5", 1))
+    st = protocol.nav_status_body("PARKED", goal_color="orange", detail="주차 완료")
+    assert st["goal_color"] == "orange" and st["goal_slot"] is None
 
 
 def test_decode_rejects_bad_payloads():

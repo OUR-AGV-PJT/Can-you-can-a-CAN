@@ -1,42 +1,52 @@
-{"id": 1, "text": "3번 칸에 주차해", "expect": {"action": "park", "slot": 3, "avoid": []}, "set": "basic"}
-{"id": 2, "text": "1번 칸에 세워 줘", "expect": {"action": "park", "slot": 1, "avoid": []}, "set": "basic"}
-{"id": 3, "text": "칠번 자리로 가", "expect": {"action": "park", "slot": 7, "avoid": []}, "set": "basic"}
-{"id": 4, "text": "9번 칸에 주차해 줘", "expect": {"action": "park", "slot": 9, "avoid": []}, "set": "basic"}
-{"id": 5, "text": "두 번 칸에 대 줘", "expect": {"action": "park", "slot": 2, "avoid": []}, "set": "basic"}
-{"id": 6, "text": "빨간 칸은 피해서 4번 칸에 주차해", "expect": {"action": "park", "slot": 4, "avoid": ["red"]}, "set": "basic"}
-{"id": 7, "text": "그린 존은 피하고 1번 칸으로", "expect": {"action": "park", "slot": 1, "avoid": ["green"]}, "set": "basic"}
-{"id": 8, "text": "파란 칸 피해", "expect": {"action": "avoid", "slot": null, "avoid": ["blue"]}, "set": "basic"}
-{"id": 9, "text": "노란 칸이랑 초록 칸은 빼고 가", "expect": {"action": "avoid", "slot": null, "avoid": ["yellow", "green"]}, "set": "basic"}
-{"id": 10, "text": "다시 출발", "expect": {"action": "resume", "slot": null, "avoid": []}, "set": "basic"}
-{"id": 11, "text": "계속 가", "expect": {"action": "resume", "slot": null, "avoid": []}, "set": "basic"}
-{"id": 12, "text": "출발해 줘", "expect": {"action": "resume", "slot": null, "avoid": []}, "set": "basic"}
-{"id": 13, "text": "지금 상태 알려 줘", "expect": {"action": "status", "slot": null, "avoid": []}, "set": "basic"}
-{"id": 14, "text": "지금 뭐 하고 있어", "expect": {"action": "status", "slot": null, "avoid": []}, "set": "basic"}
-{"id": 15, "text": "선 따라서 그냥 가", "expect": {"action": "go", "slot": null, "avoid": []}, "set": "basic"}
-{"id": 16, "text": "정지", "expect": {"action": "stop", "slot": null, "avoid": []}, "set": "basic"}
-{"id": 17, "text": "멈춰", "expect": {"action": "stop", "slot": null, "avoid": []}, "set": "basic"}
-{"id": 18, "text": "스톱 스톱", "expect": {"action": "stop", "slot": null, "avoid": []}, "set": "basic"}
-{"id": 19, "text": "오늘 점심 뭐야", "expect": {"action": "unknown", "slot": null, "avoid": []}, "set": "basic"}
-{"id": 20, "text": "10번 칸에 주차해", "expect": {"action": "unknown", "slot": null, "avoid": []}, "set": "basic"}
-{"id": 21, "text": "셋째 자리에 넣어 줘", "expect": {"action": "park", "slot": 3, "avoid": []}, "set": "unseen"}
-{"id": 22, "text": "다섯째 칸으로 들어가", "expect": {"action": "park", "slot": 5, "avoid": []}, "set": "unseen"}
-{"id": 23, "text": "넷째 칸 부탁해", "expect": {"action": "park", "slot": 4, "avoid": []}, "set": "unseen"}
-{"id": 24, "text": "일곱 번째 칸에 차 대", "expect": {"action": "park", "slot": 7, "avoid": []}, "set": "unseen"}
-{"id": 25, "text": "8번 주차 구역으로 이동", "expect": {"action": "park", "slot": 8, "avoid": []}, "set": "unseen"}
-{"id": 26, "text": "빨강은 건너뛰고 6번에 세워", "expect": {"action": "park", "slot": 6, "avoid": ["red"]}, "set": "unseen"}
-{"id": 27, "text": "주차는 2번 칸, 파란 칸은 피해서", "expect": {"action": "park", "slot": 2, "avoid": ["blue"]}, "set": "unseen"}
-{"id": 28, "text": "블루 구역은 들르지 마", "expect": {"action": "avoid", "slot": null, "avoid": ["blue"]}, "set": "unseen"}
-{"id": 29, "text": "초록색 자리는 가지 마", "expect": {"action": "avoid", "slot": null, "avoid": ["green"]}, "set": "unseen"}
-{"id": 30, "text": "노란색이랑 빨간색 칸은 제외하고 주행", "expect": {"action": "avoid", "slot": null, "avoid": ["yellow", "red"]}, "set": "unseen"}
-{"id": 31, "text": "앞으로 쭉 가다가 레드 칸은 패스해", "expect": {"action": "avoid", "slot": null, "avoid": ["red"]}, "set": "unseen"}
-{"id": 32, "text": "이제 움직여도 돼", "expect": {"action": "resume", "slot": null, "avoid": []}, "set": "unseen"}
-{"id": 33, "text": "하던 거 이어서 해", "expect": {"action": "resume", "slot": null, "avoid": []}, "set": "unseen"}
-{"id": 34, "text": "어디쯤 왔어?", "expect": {"action": "status", "slot": null, "avoid": []}, "set": "unseen"}
-{"id": 35, "text": "현재 위치 보고해", "expect": {"action": "status", "slot": null, "avoid": []}, "set": "unseen"}
-{"id": 36, "text": "목적지 없이 라인만 따라 주행해", "expect": {"action": "go", "slot": null, "avoid": []}, "set": "unseen"}
-{"id": 37, "text": "아무 칸도 정하지 말고 선만 타고 가", "expect": {"action": "go", "slot": null, "avoid": []}, "set": "unseen"}
-{"id": 38, "text": "잠깐 서 봐", "expect": {"action": "stop", "slot": null, "avoid": []}, "set": "unseen"}
-{"id": 39, "text": "브레이크!", "expect": {"action": "stop", "slot": null, "avoid": []}, "set": "unseen"}
-{"id": 40, "text": "음악 틀어 줘", "expect": {"action": "unknown", "slot": null, "avoid": []}, "set": "unseen"}
-{"id": 41, "text": "날씨 어때", "expect": {"action": "unknown", "slot": null, "avoid": []}, "set": "unseen"}
-{"id": 42, "text": "고마워", "expect": {"action": "unknown", "slot": null, "avoid": []}, "set": "unseen"}
+{"id": 1, "text": "3번 칸에 주차해", "expect": {"action": "park", "color": null, "slot": 3, "avoid": []}, "set": "basic"}
+{"id": 2, "text": "1번 칸에 세워 줘", "expect": {"action": "park", "color": null, "slot": 1, "avoid": []}, "set": "basic"}
+{"id": 3, "text": "칠번 자리로 가", "expect": {"action": "park", "color": null, "slot": 7, "avoid": []}, "set": "basic"}
+{"id": 4, "text": "9번 칸에 주차해 줘", "expect": {"action": "park", "color": null, "slot": 9, "avoid": []}, "set": "basic"}
+{"id": 5, "text": "두 번 칸에 대 줘", "expect": {"action": "park", "color": null, "slot": 2, "avoid": []}, "set": "basic"}
+{"id": 6, "text": "빨간 칸은 피해서 4번 칸에 주차해", "expect": {"action": "park", "color": null, "slot": 4, "avoid": ["red"]}, "set": "basic"}
+{"id": 7, "text": "그린 존은 피하고 1번 칸으로", "expect": {"action": "park", "color": null, "slot": 1, "avoid": ["green"]}, "set": "basic"}
+{"id": 8, "text": "파란 칸 피해", "expect": {"action": "avoid", "color": null, "slot": null, "avoid": ["blue"]}, "set": "basic"}
+{"id": 9, "text": "노란 칸이랑 초록 칸은 빼고 가", "expect": {"action": "avoid", "color": null, "slot": null, "avoid": ["yellow", "green"]}, "set": "basic"}
+{"id": 10, "text": "다시 출발", "expect": {"action": "resume", "color": null, "slot": null, "avoid": []}, "set": "basic"}
+{"id": 11, "text": "계속 가", "expect": {"action": "resume", "color": null, "slot": null, "avoid": []}, "set": "basic"}
+{"id": 12, "text": "출발해 줘", "expect": {"action": "resume", "color": null, "slot": null, "avoid": []}, "set": "basic"}
+{"id": 13, "text": "지금 상태 알려 줘", "expect": {"action": "status", "color": null, "slot": null, "avoid": []}, "set": "basic"}
+{"id": 14, "text": "지금 뭐 하고 있어", "expect": {"action": "status", "color": null, "slot": null, "avoid": []}, "set": "basic"}
+{"id": 15, "text": "선 따라서 그냥 가", "expect": {"action": "go", "color": null, "slot": null, "avoid": []}, "set": "basic"}
+{"id": 16, "text": "정지", "expect": {"action": "stop", "color": null, "slot": null, "avoid": []}, "set": "basic"}
+{"id": 17, "text": "멈춰", "expect": {"action": "stop", "color": null, "slot": null, "avoid": []}, "set": "basic"}
+{"id": 18, "text": "스톱 스톱", "expect": {"action": "stop", "color": null, "slot": null, "avoid": []}, "set": "basic"}
+{"id": 19, "text": "오늘 점심 뭐야", "expect": {"action": "unknown", "color": null, "slot": null, "avoid": []}, "set": "basic"}
+{"id": 20, "text": "10번 칸에 주차해", "expect": {"action": "unknown", "color": null, "slot": null, "avoid": []}, "set": "basic"}
+{"id": 21, "text": "셋째 자리에 넣어 줘", "expect": {"action": "park", "color": null, "slot": 3, "avoid": []}, "set": "unseen"}
+{"id": 22, "text": "다섯째 칸으로 들어가", "expect": {"action": "park", "color": null, "slot": 5, "avoid": []}, "set": "unseen"}
+{"id": 23, "text": "넷째 칸 부탁해", "expect": {"action": "park", "color": null, "slot": 4, "avoid": []}, "set": "unseen"}
+{"id": 24, "text": "일곱 번째 칸에 차 대", "expect": {"action": "park", "color": null, "slot": 7, "avoid": []}, "set": "unseen"}
+{"id": 25, "text": "8번 주차 구역으로 이동", "expect": {"action": "park", "color": null, "slot": 8, "avoid": []}, "set": "unseen"}
+{"id": 26, "text": "빨강은 건너뛰고 6번에 세워", "expect": {"action": "park", "color": null, "slot": 6, "avoid": ["red"]}, "set": "unseen"}
+{"id": 27, "text": "주차는 2번 칸, 파란 칸은 피해서", "expect": {"action": "park", "color": null, "slot": 2, "avoid": ["blue"]}, "set": "unseen"}
+{"id": 28, "text": "블루 구역은 들르지 마", "expect": {"action": "avoid", "color": null, "slot": null, "avoid": ["blue"]}, "set": "unseen"}
+{"id": 29, "text": "초록색 자리는 가지 마", "expect": {"action": "avoid", "color": null, "slot": null, "avoid": ["green"]}, "set": "unseen"}
+{"id": 30, "text": "노란색이랑 빨간색 칸은 제외하고 주행", "expect": {"action": "avoid", "color": null, "slot": null, "avoid": ["yellow", "red"]}, "set": "unseen"}
+{"id": 31, "text": "앞으로 쭉 가다가 레드 칸은 패스해", "expect": {"action": "avoid", "color": null, "slot": null, "avoid": ["red"]}, "set": "unseen"}
+{"id": 32, "text": "이제 움직여도 돼", "expect": {"action": "resume", "color": null, "slot": null, "avoid": []}, "set": "unseen"}
+{"id": 33, "text": "하던 거 이어서 해", "expect": {"action": "resume", "color": null, "slot": null, "avoid": []}, "set": "unseen"}
+{"id": 34, "text": "어디쯤 왔어?", "expect": {"action": "status", "color": null, "slot": null, "avoid": []}, "set": "unseen"}
+{"id": 35, "text": "현재 위치 보고해", "expect": {"action": "status", "color": null, "slot": null, "avoid": []}, "set": "unseen"}
+{"id": 36, "text": "목적지 없이 라인만 따라 주행해", "expect": {"action": "go", "color": null, "slot": null, "avoid": []}, "set": "unseen"}
+{"id": 37, "text": "아무 칸도 정하지 말고 선만 타고 가", "expect": {"action": "go", "color": null, "slot": null, "avoid": []}, "set": "unseen"}
+{"id": 38, "text": "잠깐 서 봐", "expect": {"action": "stop", "color": null, "slot": null, "avoid": []}, "set": "unseen"}
+{"id": 39, "text": "브레이크!", "expect": {"action": "stop", "color": null, "slot": null, "avoid": []}, "set": "unseen"}
+{"id": 40, "text": "음악 틀어 줘", "expect": {"action": "unknown", "color": null, "slot": null, "avoid": []}, "set": "unseen"}
+{"id": 41, "text": "날씨 어때", "expect": {"action": "unknown", "color": null, "slot": null, "avoid": []}, "set": "unseen"}
+{"id": 42, "text": "고마워", "expect": {"action": "unknown", "color": null, "slot": null, "avoid": []}, "set": "unseen"}
+{"id": 43, "text": "주황색 칸에 주차해", "expect": {"action": "park", "color": "orange", "slot": null, "avoid": []}, "set": "basic"}
+{"id": 44, "text": "빨간 칸에 세워 줘", "expect": {"action": "park", "color": "red", "slot": null, "avoid": []}, "set": "basic"}
+{"id": 45, "text": "오렌지 칸으로 가", "expect": {"action": "park", "color": "orange", "slot": null, "avoid": []}, "set": "basic"}
+{"id": 46, "text": "초록색 자리에 대 줘", "expect": {"action": "park", "color": "green", "slot": null, "avoid": []}, "set": "basic"}
+{"id": 47, "text": "노란 칸은 피해서 파란 칸에 주차해", "expect": {"action": "park", "color": "blue", "slot": null, "avoid": ["yellow"]}, "set": "basic"}
+{"id": 48, "text": "주황 칸은 피해", "expect": {"action": "avoid", "color": null, "slot": null, "avoid": ["orange"]}, "set": "basic"}
+{"id": 49, "text": "주황빛 나는 자리에 차 넣어", "expect": {"action": "park", "color": "orange", "slot": null, "avoid": []}, "set": "unseen"}
+{"id": 50, "text": "노랑 구역에 세워 두자", "expect": {"action": "park", "color": "yellow", "slot": null, "avoid": []}, "set": "unseen"}
+{"id": 51, "text": "파란 칸 말고 빨간 데다 대", "expect": {"action": "park", "color": "red", "slot": null, "avoid": ["blue"]}, "set": "unseen"}
+{"id": 52, "text": "start", "expect": {"action": "resume", "color": null, "slot": null, "avoid": []}, "set": "unseen"}

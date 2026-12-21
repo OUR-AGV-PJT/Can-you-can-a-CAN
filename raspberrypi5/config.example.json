@@ -10,7 +10,7 @@
   "vision": {
     "enabled": true, "source": "picamera2", "width": 640, "height": 480,
     "roi_top": 0.3, "min_area_ratio": 0.01, "full_area_ratio": 0.08,
-    "slot_colors": {"1": "red", "2": "blue", "3": "green", "4": "yellow"},
+    "slot_colors": {"1": "red", "2": "blue", "3": "green", "4": "yellow", "5": "orange"},
     "hsv_ranges": null
   },
   "ptt": {"gpio_pin": 17}

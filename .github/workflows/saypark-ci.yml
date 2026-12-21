@@ -47,7 +47,8 @@ jobs:
         run: vermin -t=3.6- --no-tips --violations jetson/saypark/saypark_bridge
 
   # Pi 5 노드 → 브리지 → 실제 CAN 게이트웨이 → vcan0 → 펌웨어 SIL(ecu_sim)
-  # P1 목표 칸 정지, P2 Pi 하트비트 단절, P3 Pi 음성 정지 (jetson/saypark/tests/sil_saypark.py)
+  # P1 주황 칸 후진 주차(음수 DRIVE_CMD), P2 Pi 하트비트 단절, P3 Pi 음성 정지, P4 후진 중 보호 장치
+  # (jetson/saypark/tests/sil_saypark.py)
   sil-saypark:
     runs-on: ubuntu-latest
     needs: test

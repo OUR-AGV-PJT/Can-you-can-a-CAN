@@ -6,17 +6,24 @@ jetson/tests/sil_gateway.py가 게이트웨이와 펌웨어만 붙였다면, 여
     Pi 5 SayParkNode ──LocalBus(MQTT 대신)──▶ SayParkBridge ──▶ CanGateway(agv_can) ──vcan0──▶ ecu_sim
        (음성 문장·칸 인식·하트비트)              (Navigator)        request_stop/release_stop     (SafetyMgr)
 
-  - 게이트웨이(jetson/gateway_py/agv_can)는 고치지 않고 request_stop(reason)·release_stop()·state.estop()만 씁니다.
+  - 게이트웨이(jetson/gateway_py/agv_can)는 고치지 않고 브리지는 request_stop(reason)·release_stop()·state.estop()만 씁니다.
   - 주행은 sil_gateway.py와 같이 AutoDriver(20Hz, 선 가운데)를 돌립니다. 펌웨어는 주행 중(DRIVE)일 때만
-    STOP_REQUEST로 비상정지(ESTOP)에 들어가므로 주행 루프가 있어야 합니다. 브리지의 speed_scale은
-    LineFollowPolicy.base_speed에 곱해 APPROACH 감속을 흉내 냅니다.
+    STOP_REQUEST로 비상정지(ESTOP)에 들어가므로 주행 루프가 있어야 합니다.
+  - 후진 주차 연결 (이 하네스의 DecisionLoop = 실차 주행 루프에 넣을 연결의 시험용 예시):
+      매 주기 bridge.poll_drive_override()를 읽어
+        None            → 평소대로 AutoDriver.step() (speed_scale을 base_speed에 곱함)
+        (speed, steer)  → 비상정지가 아니고 ECU가 주행 가능하면 CanGateway.set_drive(speed, steer, LANE_KEEP)로
+                          그대로 송신(후진 -20%). 비상정지 중이면 AutoDriver.step()에 맡겨 STOP_REQUEST 해제 처리
+    실제 주행 루프(AutoDriver, jiminw00 코드)에는 이 연결이 없습니다. 담당자 협의 필요(README 2장).
   - Wi-Fi(MQTT) 지연은 들어가지 않습니다. 같은 프로세스 안의 LocalBus로 바로 전달합니다.
 
-시나리오
-  P1 목표 칸 정지     : "2번 칸에 주차해" → SLOT_STATUS near 0.2→0.6→0.92 → APPROACH(감속) → ARRIVED
-                        → CAN STOP_REQUEST 1(OPERATOR) → ESTOP_STATUS 활성(STOP_REQUEST) → "다시 출발" → 해제·재출발
-  P2 Pi 하트비트 단절 : 목표 주행 중 PI_HEARTBEAT만 끊음 → 약 500ms 뒤 PI_LOST, 정지 요청 없음, ESTOP 비활성·주행 유지
+시나리오 (Pi 카메라는 차량 뒤에 달려 뒤쪽 바닥을 봄)
+  P1 주황 칸 후진 주차 : "주황색 칸에 주차해" → SEARCH(다른 색 무시) → 뒤 카메라 주황 칸 → FOUND
+                        → STOP_REQUEST 1 → ESTOP → 1초 대기 → STOP_REQUEST 0 → DRIVE_CMD -20%(음수) → 모터 후진
+                        → 잠깐 놓침(완료 아님) → 칸이 안 보이고 0.3초 → PARKED → STOP_REQUEST 1 → "다시 출발" → 재출발
+  P2 Pi 하트비트 단절 : 전진 탐색 중 PI_HEARTBEAT만 끊음 → 약 500ms 뒤 PI_LOST, 정지 요청 없음, 주행 유지
   P3 Pi 음성 정지     : "멈춰" → PI_STOP true → STM32 ESTOP까지 지연 측정 → PI_STOP false → 해제 (반복)
+  P4 후진 중 보호 장치 : 후진 중 SLOT_STATUS만 끊김 → 즉시 정지(PARK_FAILED), 후진 중 PI_HEARTBEAT 끊김 → 즉시 정지
 
 준비 (실제 펌웨어, Linux)
   vcan0     : sudo modprobe vcan && sudo ip link add dev vcan0 type vcan && sudo ip link set up vcan0
@@ -46,7 +53,7 @@ sys.path.insert(0, os.path.join(ROOT, "raspberrypi5"))
 
 import can  # noqa: E402
 
-from agv_can import (AutoDriver, CanGateway, EcuState, EstopCause, LineFollowPolicy,  # noqa: E402
+from agv_can import (AutoDriver, CanGateway, DriveMode, EcuState, EstopCause, LineFollowPolicy,  # noqa: E402
                      Perception, StopReason, StopSignHandler, value_name)
 from agv_can import dbc  # noqa: E402
 from agv_can.bus import open_bus  # noqa: E402
@@ -61,15 +68,21 @@ from saypark_pi.mqtt_link import LocalLink as PiLocalLink  # noqa: E402
 from saypark_pi.voice import AsyncSpeaker, PrintTts  # noqa: E402
 
 BASE_SPEED = 40
+REVERSE_SPEED = -20             # Navigator 기본 후진 출력
 P3_REPEAT = 5
 
 
 # ====================================================================== 주행 루프
 class DecisionLoop(object):
-    """20Hz 판단 루프: 선 가운데(offset 0) → AutoDriver.step(). 브리지 speed_scale로 기본 출력을 줄임"""
+    """20Hz 판단 루프: 브리지 덮어쓰기(후진·주차 정지)가 있으면 그 출력, 없으면 선 가운데 → AutoDriver.step()
+
+    실차 주행 루프에 넣을 연결의 시험용 예시입니다(게이트웨이·AutoDriver 코드는 고치지 않음).
+    """
 
     def __init__(self, driver, bridge, period=0.05):
         self.driver, self.bridge, self.period = driver, bridge, period
+        self.gw = driver.gw
+        self.override_sent = 0          # 덮어쓰기 출력을 set_drive로 보낸 횟수
         self.running = True
         self.th = threading.Thread(target=self._loop, name="sil-decision")
         self.th.daemon = True
@@ -77,9 +90,17 @@ class DecisionLoop(object):
 
     def _loop(self):
         while self.running:
-            scale = self.bridge.speed_scale
-            self.driver.policy.base_speed = int(round(BASE_SPEED * scale)) if scale > 0 else BASE_SPEED
-            self.driver.step(Perception(True, 0.0, 0.0, False))
+            override = self.bridge.poll_drive_override()
+            st = self.gw.state
+            if override is not None and st.ready_to_drive():
+                speed, steer = override
+                self.gw.set_drive(speed, steer, DriveMode.LANE_KEEP)
+                self.override_sent += 1
+            else:
+                # 비상정지 중(주차 정지 포함)이면 AutoDriver가 출력 0·STOP_REQUEST 원인 자동 해제를 맡음
+                scale = self.bridge.speed_scale
+                self.driver.policy.base_speed = int(round(BASE_SPEED * scale)) if scale > 0 else BASE_SPEED
+                self.driver.step(Perception(True, 0.0, 0.0, False))
             time.sleep(self.period)
 
     def close(self):
@@ -115,12 +136,13 @@ class SlotFeeder(object):
 
 # ====================================================================== CAN 0x110 기록
 class StopSniffer(object):
-    """버스에 실제로 나간 STOP_REQUEST(0x110)를 따로 받아 기록 (게이트웨이와 다른 소켓)"""
+    """버스에 실제로 나간 STOP_REQUEST(0x110)·DRIVE_CMD(0x100)를 따로 받아 기록 (게이트웨이와 다른 소켓)"""
 
     def __init__(self, channel, interface, db):
         self.db = db
-        self.bus = open_bus(channel, interface, rx_ids=(dbc.STOP_REQUEST,))
+        self.bus = open_bus(channel, interface, rx_ids=(dbc.STOP_REQUEST, dbc.DRIVE_CMD))
         self.frames = []        # (monotonic, StopRequest, StopReason)
+        self.drive = []         # (monotonic, TargetSpeed, Steering, DriveMode)
         self.running = True
         self.th = threading.Thread(target=self._loop, name="sil-sniffer")
         self.th.daemon = True
@@ -129,13 +151,29 @@ class StopSniffer(object):
     def _loop(self):
         while self.running:
             msg = self.bus.recv(0.05)
-            if msg is None or msg.arbitration_id != dbc.STOP_REQUEST:
+            if msg is None:
+                continue
+            if msg.arbitration_id == dbc.DRIVE_CMD:
+                v = self.db.decode_message(dbc.DRIVE_CMD, bytes(msg.data), decode_choices=False)
+                self.drive.append((time.monotonic(), int(v["TargetSpeed"]), int(v["Steering"]), int(v["DriveMode"])))
+                continue
+            if msg.arbitration_id != dbc.STOP_REQUEST:
                 continue
             v = self.db.decode_message(dbc.STOP_REQUEST, bytes(msg.data), decode_choices=False)
             self.frames.append((time.monotonic(), int(v["StopRequest"]), int(v["StopReason"])))
 
     def since(self, t0):
         return [f for f in self.frames if f[0] >= t0]
+
+    def wait_drive(self, t0, speed, steer, timeout):
+        """t0 이후 DRIVE_CMD (speed, steer, 주행 모드) 프레임이 올 때까지. (프레임 시각 - t0) 또는 None"""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            for f in [d for d in self.drive if d[0] >= t0]:
+                if f[1] == speed and f[2] == steer and f[3] != DriveMode.STOP:
+                    return f[0] - t0
+            time.sleep(0.002)
+        return None
 
     def wait(self, t0, request, timeout):
         """t0 이후 StopRequest == request 프레임이 올 때까지. (프레임 시각 - t0) 또는 None"""
@@ -160,6 +198,8 @@ class FakeEcu(object):
       INIT(300ms) → READY ─(LANE_KEEP 명령·원인 없음)→ DRIVE ─(STOP_REQUEST 1 또는 하트비트 200ms 끊김)→ ESTOP
       ESTOP ─(원인 해소 + DriveMode STOP)→ READY
       송신: ESTOP_STATUS(활성 중 10ms, 해제 때 1번), MOTOR_STATUS 20ms, SENSOR_STATUS 50ms, ECU_STATUS 100ms
+      DRIVE 중 모터 = 속도 ± 조향(±100 자름). 음수 속도(후진)도 그대로 받아 MOTOR_STATUS에 음수로 냅니다.
+      펌웨어 DriveCtrl의 램프(10ms당 5%)·출력 상한(80%)·조향/2는 흉내 내지 않습니다.
     """
     INIT, READY, DRIVE, ESTOP = "INIT", "READY", "DRIVE", "ESTOP"
 
@@ -300,6 +340,7 @@ class Runner(object):
         self.rows = []
         self.scenario = ""
         self.latency = []           # P3: (STOP_REQUEST 프레임, ESTOP 활성, ESTOP 해제·재출발) 초
+        self.park = []              # P1: (항목, 값 문자열)
 
     def check(self, item, ok, measured=""):
         self.rows.append((self.scenario, item, "PASS" if ok else "FAIL", measured))
@@ -339,69 +380,115 @@ class Runner(object):
         self.check("Pi 노드가 NAV_STATUS 수신", t is not None, self.ms(t))
 
     # ------------------------------------------------------------ P1
-    def p1_goal_slot(self):
-        self.scenario = "P1 목표 칸 정지"
-        self.node.handle_text("2번 칸에 주차해")
-        t = self.until(lambda: self.nav() == jprotocol.NAV_MOVING and self.bridge.nav.goal_slot == 2, 0.5)
-        self.check("음성 '2번 칸에 주차해' → NAV_GOAL park 2 → MOVING", t is not None, self.ms(t))
+    def wait_nav(self, state, timeout):
+        return self.until(lambda: self.nav() == state, timeout)
 
-        self.feeder.set(True, 2, "blue", near=0.2)
-        time.sleep(0.4)
-        self.check("멀리 보임(near 0.2) → MOVING 유지", self.nav() == jprotocol.NAV_MOVING, self.nav())
+    def pi_status(self, state, timeout=1.0):
+        return self.until(lambda: self.node.nav_status is not None and self.node.nav_status["state"] == state, timeout)
 
-        self.feeder.set(True, 2, "blue", near=0.6)
-        t = self.until(lambda: self.nav() == jprotocol.NAV_APPROACH, 0.5)
-        self.check("near 0.6 → APPROACH", t is not None, self.ms(t))
-        slow = int(round(BASE_SPEED * self.bridge.speed_scale))
-        t = self.gw.wait_for(self.motors(slow), 2.0)
-        self.check("APPROACH 감속 (speed_scale {:.1f}) → 모터 {}/{}".format(self.bridge.speed_scale, slow, slow),
-                   t is not None, "{} {}".format(self.ms(t), self.gw.state.motor()))
-        self.check("APPROACH 중에는 정지 요청 없음", not self.gw.stop_requested and not self.sniffer.frames)
+    def p1_reverse_park(self):
+        self.scenario = "P1 주황 칸 후진 주차"
+        self.gw.wait_for(self.motors(BASE_SPEED), 2.0)
+        self.node.handle_text("주황색 칸에 주차해")
+        t = self.until(lambda: self.nav() == jprotocol.NAV_SEARCH and self.bridge.nav.goal_color == "orange", 0.5)
+        self.check("음성 '주황색 칸에 주차해' → NAV_GOAL park color=orange → SEARCH", t is not None, self.ms(t))
+        t = self.until(lambda: "주황색 칸을 찾아 주차합니다." in self.tts.spoken, 1.0)
+        self.check("Pi 안내 '주황색 칸을 찾아 주차합니다.'", t is not None)
+
+        self.feeder.set(True, 2, "blue", near=0.95)
+        time.sleep(0.5)
+        self.check("다른 색(파랑) 칸 → 무시, SEARCH·전진 유지",
+                   self.nav() == jprotocol.NAV_SEARCH and self.gw.state.motor() == (BASE_SPEED, BASE_SPEED)
+                   and not self.sniffer.frames, "{} {}".format(self.nav(), self.gw.state.motor()))
 
         t0 = time.monotonic()
-        self.feeder.set(True, 2, "blue", near=0.92)
-        t = self.until(lambda: self.nav() == jprotocol.NAV_ARRIVED, 0.5)
-        self.check("near 0.92 → ARRIVED", t is not None, self.ms(t))
+        self.feeder.set(True, 5, "orange", near=0.95)
+        t = self.wait_nav(jprotocol.NAV_FOUND, 1.0)
+        t_found = time.monotonic()
+        self.check("뒤 카메라에 주황 칸 → FOUND (2번 연속 확인)", t is not None, self.ms(t))
         dt, frame = self.sniffer.wait(t0, 1, 0.5)
-        self.check("CAN STOP_REQUEST 1 (StopReason OPERATOR)",
-                   frame is not None and frame[2] == STOP_REASON_OPERATOR == StopReason.OPERATOR,
-                   "{} 이유={}".format(self.ms(dt), value_name(StopReason, frame[2]) if frame else "-"))
+        self.check("발견 정지: CAN STOP_REQUEST 1 (OPERATOR)", frame is not None and frame[2] == StopReason.OPERATOR,
+                   "칸 인식부터 {}".format(self.ms(dt)))
         t = self.gw.wait_for(lambda s: s.estop() == (True, EstopCause.STOP_REQUEST), 1.0)
-        total = time.monotonic() - t0 if t is not None else None
-        self.check("STM32 ESTOP_STATUS 활성 (원인 STOP_REQUEST)", t is not None,
-                   "칸 인식부터 {}".format(self.ms(total)))
+        self.check("STM32 ESTOP 활성 (원인 STOP_REQUEST)", t is not None, self.ms(t))
         t = self.gw.wait_for(self.motors(0), 1.0)
         self.check("모터 0", t is not None, self.ms(t))
-        t = self.until(lambda: self.node.nav_status and self.node.nav_status["state"] == "ARRIVED"
-                       and self.node.nav_status["estop"] and self.node.nav_status["estop_cause"] == "STOP_REQUEST", 1.0)
-        self.check("Pi NAV_STATUS: ARRIVED, estop STOP_REQUEST", t is not None, self.ms(t))
-        t = self.until(lambda: "2번 칸에 도착했습니다." in self.tts.spoken, 1.0)
-        self.check("Pi 안내 '2번 칸에 도착했습니다.'", t is not None)
+        t = self.until(lambda: "주황색 칸을 찾았습니다. 잠시 멈춘 뒤 후진합니다." in self.tts.spoken, 1.0)
+        self.check("Pi 안내 '주황색 칸을 찾았습니다...'", t is not None)
+        self.park.append(("칸 인식 → STOP_REQUEST 1", self.ms(dt)))
 
+        self.feeder.set(True, 5, "orange", near=0.6)
+        t = self.wait_nav(jprotocol.NAV_REVERSING, 2.5)
+        pause = time.monotonic() - t_found if t is not None else None
+        self.check("정지 대기 뒤 REVERSING (설정 1.0초)", pause is not None and 0.9 <= pause <= 1.5, self.ms(pause))
+        self.park.append(("발견 정지 대기 (FOUND → REVERSING)", self.ms(pause)))
+        t1 = time.monotonic()
+        dt, frame = self.sniffer.wait(t1 - 0.05, 0, 0.5)
+        self.check("후진 시작: CAN STOP_REQUEST 0", frame is not None, self.ms(dt))
+        t = self.gw.wait_for(lambda s: not s.estop_active(), 1.0)
+        self.check("ESTOP 해제 (AutoDriver STOP 명령 → READY)", t is not None, self.ms(t))
+        dt = self.sniffer.wait_drive(t1 - 0.05, REVERSE_SPEED, 0, 1.0)
+        self.check("CAN DRIVE_CMD TargetSpeed {}% · Steering 0 (음수 출력 송신)".format(REVERSE_SPEED),
+                   dt is not None, "REVERSING부터 {}".format(self.ms(dt)))
+        self.park.append(("REVERSING → DRIVE_CMD {}% 첫 송신".format(REVERSE_SPEED), self.ms(dt)))
+        t = self.gw.wait_for(self.motors(REVERSE_SPEED), 1.5)
+        self.check("ECU가 음수 출력을 받아 MOTOR_STATUS {0}/{0} (후진)".format(REVERSE_SPEED), t is not None,
+                   "{} {}".format(self.ms(t), self.gw.state.motor()))
+        t = self.until(lambda: "후진을 시작합니다." in self.tts.spoken, 1.0)
+        self.check("Pi 안내 '후진을 시작합니다.'", t is not None)
+
+        for near in (0.7, 0.8, 0.9):
+            self.feeder.set(True, 5, "orange", near=near)
+            time.sleep(0.2)
+        self.feeder.set(False)                      # 잠깐 놓침 (0.15초)
+        time.sleep(0.15)
+        self.feeder.set(True, 5, "orange", near=0.95)
+        time.sleep(0.3)
+        self.check("잠깐 놓침(0.15초) → 완료 아님, REVERSING·후진 유지",
+                   self.nav() == jprotocol.NAV_REVERSING and self.gw.state.motor() == (REVERSE_SPEED, REVERSE_SPEED),
+                   "{} {}".format(self.nav(), self.gw.state.motor()))
+
+        t2 = time.monotonic()
+        self.feeder.set(False)                      # 칸이 차체 밑으로 들어가 안 보임
+        t = self.wait_nav(jprotocol.NAV_PARKED, 1.5)
+        self.check("칸이 안 보이고 0.3초 이상 → PARKED (허용 300~600ms)", t is not None and 0.3 <= t <= 0.6, self.ms(t))
+        self.park.append(("안 보임 시작 → PARKED", self.ms(t)))
+        dt, frame = self.sniffer.wait(t2, 1, 1.0)
+        self.check("주차 완료 정지: CAN STOP_REQUEST 1 (OPERATOR)", frame is not None and frame[2] == StopReason.OPERATOR,
+                   "안 보임부터 {}".format(self.ms(dt)))
+        t = self.gw.wait_for(lambda s: s.estop() == (True, EstopCause.STOP_REQUEST), 1.0)
+        self.check("STM32 ESTOP 활성 (원인 STOP_REQUEST)", t is not None, self.ms(t))
+        t = self.gw.wait_for(self.motors(0), 1.0)
+        total = time.monotonic() - t2 if t is not None else None
+        self.check("모터 0 (후진 멈춤)", t is not None, "안 보임부터 {}".format(self.ms(total)))
+        self.park.append(("안 보임 시작 → MOTOR_STATUS 0/0", self.ms(total)))
+        t = self.until(lambda: self.node.nav_status and self.node.nav_status["state"] == "PARKED"
+                       and self.node.nav_status["goal_color"] == "orange" and self.node.nav_status["estop"], 1.0)
+        self.check("Pi NAV_STATUS: PARKED, goal_color orange, estop", t is not None, self.ms(t))
+        t = self.until(lambda: "주황색 칸에 주차했습니다." in self.tts.spoken, 1.0)
+        self.check("Pi 안내 '주황색 칸에 주차했습니다.'", t is not None)
         time.sleep(0.5)
-        self.check("도착 뒤 정지 유지 (0.5초)", self.gw.state.estop_active() and self.gw.state.motor() == (0, 0))
+        self.check("주차 뒤 정지 유지 (0.5초)", self.gw.state.estop_active() and self.gw.state.motor() == (0, 0))
 
-        self.feeder.set(False)
         t0 = time.monotonic()
         self.node.handle_text("다시 출발")
         dt, frame = self.sniffer.wait(t0, 0, 0.5)
-        self.check("음성 '다시 출발' → PI_STOP false → CAN STOP_REQUEST 0", frame is not None, self.ms(dt))
+        self.check("음성 '다시 출발' → CAN STOP_REQUEST 0", frame is not None, self.ms(dt))
         t = self.gw.wait_for(lambda s: not s.estop_active(), 1.0)
-        self.check("ESTOP 해제 (AutoDriver STOP 명령 → READY)", t is not None,
-                   "{} 원인={}".format(self.ms(t), value_name(EstopCause, self.gw.state.estop()[1])))
+        self.check("ESTOP 해제", t is not None, self.ms(t))
         t = self.gw.wait_for(self.motors(BASE_SPEED), 2.0)
-        self.check("재출발 → 모터 {0}/{0}".format(BASE_SPEED), t is not None,
-                   "해제 요청부터 {}".format(self.ms(time.monotonic() - t0 if t is not None else None)))
-        self.check("Navigator 목표 비움 → IDLE", self.nav() == jprotocol.NAV_IDLE and self.bridge.nav.goal_slot is None,
-                   self.nav())
+        self.check("재출발 → 모터 {0}/{0} (전진)".format(BASE_SPEED), t is not None, self.ms(t))
+        self.check("Navigator 목표 비움 → IDLE, 덮어쓰기 없음",
+                   self.nav() == jprotocol.NAV_IDLE and self.bridge.nav.goal_color is None
+                   and self.bridge.drive_override is None, self.nav())
 
     # ------------------------------------------------------------ P2
     def p2_pi_lost(self):
         self.scenario = "P2 Pi 하트비트 단절"
         self.gw.wait_for(self.motors(BASE_SPEED), 1.0)
-        self.node.handle_text("3번 칸에 주차해")
-        t = self.until(lambda: self.nav() == jprotocol.NAV_MOVING and self.bridge.nav.goal_slot == 3, 0.5)
-        self.check("목표 park 3 → MOVING", t is not None, self.ms(t))
+        self.node.handle_text("초록색 칸에 주차해")
+        t = self.until(lambda: self.nav() == jprotocol.NAV_SEARCH and self.bridge.nav.goal_color == "green", 0.5)
+        self.check("목표 park green → SEARCH (전진 탐색)", t is not None, self.ms(t))
         time.sleep(0.3)
         frames0 = len(self.sniffer.frames)
 
@@ -411,8 +498,8 @@ class Runner(object):
         ok = t is not None and 0.4 <= t <= 0.8
         self.check("하트비트 중단 → PI_LOST (기준 500ms, 허용 400~800ms)", ok,
                    "{} (기준 {:.0f}ms + 하트비트·판단 주기 100ms씩)".format(self.ms(t), jprotocol.PI_HEARTBEAT_TIMEOUT_S * 1000))
-        self.check("pi_link False·목표 취소 (goal_slot 없음)",
-                   not self.bridge.pi_link and self.bridge.nav.goal_slot is None)
+        self.check("pi_link False·목표 취소 (goal_color 없음)",
+                   not self.bridge.pi_link and self.bridge.nav.goal_color is None)
         time.sleep(1.0)
         st = self.gw.state
         self.check("정지 요청 없음 (CAN STOP_REQUEST 송신 0건, stop_requested False)",
@@ -467,6 +554,61 @@ class Runner(object):
         self.check("반복 뒤 정지 요청 남지 않음", not self.gw.stop_requested and not self.gw.state.estop_active())
 
 
+    # ------------------------------------------------------------ P4
+    def _start_reversing(self, label):
+        self.feeder.set(False)
+        self.gw.wait_for(self.motors(BASE_SPEED), 2.0)
+        self.node.handle_text("주황색 칸에 주차해")
+        self.feeder.set(True, 5, "orange", near=0.9)
+        t = self.wait_nav(jprotocol.NAV_REVERSING, 3.0)
+        ok = t is not None and self.gw.wait_for(self.motors(REVERSE_SPEED), 1.5) is not None
+        self.check("{}: 후진 시작 (모터 {}/{})".format(label, REVERSE_SPEED, REVERSE_SPEED), ok,
+                   "{}".format(self.gw.state.motor()))
+        time.sleep(0.3)
+        return ok
+
+    def _expect_park_failed(self, label, t0, detail, low, high):
+        t = self.wait_nav(jprotocol.NAV_PARK_FAILED, 1.5)
+        self.check("{} → 즉시 PARK_FAILED (허용 {:.0f}~{:.0f}ms)".format(label, low * 1000, high * 1000),
+                   t is not None and low <= t <= high and self.bridge.nav.fail_reason == detail,
+                   "{} 이유={}".format(self.ms(t), self.bridge.nav.fail_reason))
+        dt, frame = self.sniffer.wait(t0, 1, 1.5)
+        self.check("{} → CAN STOP_REQUEST 1 (OPERATOR)".format(label),
+                   frame is not None and frame[2] == StopReason.OPERATOR, self.ms(dt))
+        t = self.gw.wait_for(self.motors(0), 1.0)
+        total = time.monotonic() - t0 if t is not None else None
+        self.check("{} → 모터 0 (후진 멈춤)".format(label), t is not None, "끊김부터 {}".format(self.ms(total)))
+        self.park.append(("{} → MOTOR_STATUS 0/0".format(label), self.ms(total)))
+
+    def _cancel_goal(self):
+        self.feeder.set(False)
+        self.node.handle_text("선 따라서 그냥 가")
+        t = self.wait_nav(jprotocol.NAV_IDLE, 0.5)
+        t2 = self.gw.wait_for(self.motors(BASE_SPEED), 2.0)
+        self.check("'선 따라서 그냥 가' → IDLE·정지 해제·전진 복귀", t is not None and t2 is not None,
+                   "{}".format(self.gw.state.motor()))
+
+    def p4_reverse_guards(self):
+        self.scenario = "P4 후진 중 보호 장치"
+        if self._start_reversing("칸 정보 끊김"):
+            t0 = time.monotonic()
+            self.bus.drop.add(pprotocol.TOPIC_SLOT_STATUS)   # 하트비트는 그대로, 칸 정보만 끊김
+            self._expect_park_failed("SLOT_STATUS 끊김", t0, "칸 정보 끊김", 0.2, 0.6)
+            self.check("하트비트는 살아 있음 (안 보임이 아니라 정보 끊김으로 판단)", self.bridge.pi_link)
+            self.bus.drop.discard(pprotocol.TOPIC_SLOT_STATUS)
+            t = self.pi_status("PARK_FAILED")
+            self.check("Pi NAV_STATUS: PARK_FAILED", t is not None, self.ms(t))
+            self._cancel_goal()
+        if self._start_reversing("Pi 끊김"):
+            t0 = time.monotonic()
+            self.bus.drop.add(pprotocol.TOPIC_PI_HEARTBEAT)  # 칸 정보는 오지만 하트비트가 끊김
+            self._expect_park_failed("PI_HEARTBEAT 끊김", t0, "Pi 연결 끊김", 0.4, 0.8)
+            self.bus.drop.discard(pprotocol.TOPIC_PI_HEARTBEAT)
+            t = self.until(lambda: self.bridge.pi_link, 1.0)
+            self.check("하트비트 재개 → pi_link 복구, 정지 유지", t is not None and self.gw.state.estop_active())
+            self._cancel_goal()
+
+
 # ====================================================================== 결과 문서
 def stats(values):
     vals = [v for v in values if v is not None]
@@ -498,6 +640,16 @@ def write_report(path, runner, virtual, started, sniffer, env_line):
         for scen, item, res, meas in rows:
             f.write("| {} | {} | {} | {} |\n".format(scen, item, res, meas))
 
+        f.write("\n## 후진 주차 측정 (P1·P4)\n\n| 구간 | 측정값 |\n|---|---|\n")
+        for name, value in runner.park:
+            f.write("| {} | {} |\n".format(name, value))
+        neg = [d for d in sniffer.drive if d[1] < 0]
+        f.write("\n- 버스에 나간 음수 DRIVE_CMD: {}개, TargetSpeed {} / Steering {} / DriveMode {}\n".format(
+            len(neg), sorted({d[1] for d in neg}), sorted({d[2] for d in neg}),
+            sorted({value_name(DriveMode, d[3]) for d in neg})))
+        f.write("- 후진 판단 기준(Navigator 기본값): 발견 2번 연속, 정지 대기 1.0초, 후진 -20%·조향 0, "
+                "안 보임 0.3초 이상이면 완료, 후진 1.5초 안에 한 번은 보여야 함, 후진 상한 8초, 칸 정보 300ms\n")
+
         f.write("\n## P3 음성 정지 지연 ({}회)\n\n".format(len(runner.latency)))
         f.write("기준 시각: Pi 노드가 \"멈춰\"를 받은 때(해석 포함). 해제는 PI_STOP false를 보낸 때부터 잽니다.\n\n")
         f.write("| 구간 | 평균(ms) | 최소(ms) | 최대(ms) |\n|---|---|---|---|\n")
@@ -513,6 +665,12 @@ def write_report(path, runner, virtual, started, sniffer, env_line):
             f.write("| {:.3f} | {} | {} |\n".format(t - t_base, req, value_name(StopReason, reason)))
 
         f.write("\n## 미해결\n\n")
+        f.write("- 주행 루프 연결: 이 시험의 DecisionLoop(하네스)가 `bridge.poll_drive_override()`를 읽어 "
+                "`CanGateway.set_drive()`로 후진 출력을 보냅니다. 실제 주행 루프(AutoDriver, `jetson/gateway_py`)에는 이 연결이 "
+                "없으므로 담당자 협의가 필요합니다. 연결이 없으면 브리지는 후진하지 않고 정지 요청을 유지한 채 PARK_FAILED로 끝납니다.\n")
+        if virtual:
+            f.write("- 가짜 ECU는 펌웨어 DriveCtrl의 램프(10ms당 5%)·출력 상한·조향/2를 흉내 내지 않습니다. "
+                    "음수 출력 처리는 실제 펌웨어(ecu_sim) 결과로 다시 확인해야 합니다.\n")
         f.write("- 표지판 정지와 음성 정지 공존: 게이트웨이의 정지 요청은 하나(`request_stop`/`release_stop`)라, "
                 "표지판 처리(StopSignHandler)가 hold 뒤 `release_stop()`을 부르면 음성 정지·목표 칸 정지 요청도 같이 풀립니다. "
                 "요청자별로 정지를 따로 들고 있으려면 게이트웨이 수정이 필요해 이번 시험 범위 밖입니다. "
@@ -560,7 +718,8 @@ def main():
     feeder = SlotFeeder(node.link)
     runner = Runner(gw, bridge, node, bus, feeder, sniffer, tts)
     try:
-        for step in (runner.boot, runner.p1_goal_slot, runner.p2_pi_lost, runner.p3_voice_stop):
+        for step in (runner.boot, runner.p1_reverse_park, runner.p2_pi_lost, runner.p3_voice_stop,
+                     runner.p4_reverse_guards):
             print("==", step.__name__)
             step()
     finally:

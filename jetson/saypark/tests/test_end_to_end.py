@@ -44,20 +44,54 @@ def system():
     return node, bridge, gw, tts, clock
 
 
-def test_voice_park_to_arrival_announcement(system):
+def tick(node, bridge, clock, slot=None):
+    """100ms 한 주기: Pi 하트비트·칸 정보 → 주행 루프가 덮어쓰기 읽기 → 브리지 판단"""
+    P = saypark_pi.protocol
+    clock.t += 0.1
+    node.link.publish(P.TOPIC_PI_HEARTBEAT, node.heartbeat_body())
+    node.link.publish(P.TOPIC_SLOT_STATUS, slot if slot is not None else P.slot_body(False))
+    bridge.poll_drive_override()
+    return bridge.tick()
+
+
+def test_voice_orange_reverse_park_to_announcement(system):
+    """'주황색 칸에 주차해' → 탐색 → 뒤 카메라 발견 정지 → 후진 → 칸이 안 보이면 주차 완료 안내"""
     node, bridge, gw, tts, clock = system
-    node.link.publish(saypark_pi.protocol.TOPIC_PI_HEARTBEAT, node.heartbeat_body())
-    node.handle_text("2번 칸에 주차해")
-    assert bridge.nav.goal_slot == 2
-    bridge.tick()
-    # Pi 카메라가 파란(2번) 칸을 바로 앞에서 봄
-    node.link.publish(saypark_pi.protocol.TOPIC_SLOT_STATUS,
-                      saypark_pi.protocol.slot_body(True, 2, "blue", 0.0, 0.92, 0.9))
-    bridge.tick()
-    assert gw.frames == [("STOP_REQUEST", 1, STOP_REASON_OPERATOR)]
-    assert wait_for(lambda: "2번 칸에 도착했습니다." in tts.spoken)
-    node.handle_text("다시 출발")
+    P = saypark_pi.protocol
+    node.handle_text("주황색 칸에 주차해")
+    assert bridge.nav.goal_color == "orange"
+    assert wait_for(lambda: "주황색 칸을 찾아 주차합니다." in tts.spoken)
+    tick(node, bridge, clock, P.slot_body(True, 2, "blue", 0.0, 0.9, 0.9))        # 다른 색 무시
+    assert bridge.nav.state == "SEARCH"
+    orange = P.slot_body(True, 5, "orange", 0.0, 0.92, 0.9)
+    for _ in range(2):
+        tick(node, bridge, clock, orange)
+    assert bridge.nav.state == "FOUND" and gw.frames == [("STOP_REQUEST", 1, STOP_REASON_OPERATOR)]
+    assert wait_for(lambda: "주황색 칸을 찾았습니다. 잠시 멈춘 뒤 후진합니다." in tts.spoken)
+    for _ in range(10):
+        tick(node, bridge, clock, orange)
+    assert bridge.nav.state == "REVERSING" and bridge.drive_override == (-20, 0)
     assert gw.frames[-1] == ("STOP_REQUEST", 0, 0)
+    assert wait_for(lambda: "후진을 시작합니다." in tts.spoken)
+    for near in (0.95, 1.0):
+        tick(node, bridge, clock, P.slot_body(True, 5, "orange", 0.0, near, 0.9))
+    for _ in range(4):
+        tick(node, bridge, clock)                                                  # 차체 밑으로 들어가 안 보임
+    assert bridge.nav.state == "PARKED" and gw.frames[-1] == ("STOP_REQUEST", 1, STOP_REASON_OPERATOR)
+    assert wait_for(lambda: "주황색 칸에 주차했습니다." in tts.spoken)
+    node.handle_text("다시 출발")
+    assert gw.frames[-1] == ("STOP_REQUEST", 0, 0) and bridge.nav.state == "IDLE"
+
+
+def test_voice_slot_number_park_still_works(system):
+    node, bridge, gw, tts, clock = system
+    node.handle_text("2번 칸에 주차해")
+    assert bridge.nav.goal_slot == 2 and bridge.nav.goal_color is None
+    blue = saypark_pi.protocol.slot_body(True, 2, "blue", 0.0, 0.92, 0.9)
+    tick(node, bridge, clock, blue)
+    tick(node, bridge, clock, blue)
+    assert bridge.nav.state == "FOUND"
+    assert wait_for(lambda: "2번 칸을 찾았습니다. 잠시 멈춘 뒤 후진합니다." in tts.spoken)
 
 
 def test_voice_stop_keyword_reaches_can(system):

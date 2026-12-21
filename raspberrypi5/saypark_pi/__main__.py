@@ -144,17 +144,29 @@ def cmd_run(args, cfg):
     print("SayPark Pi 5 시작 (브로커 {}, Ctrl+C 종료)".format("로컬" if args.local else cfg["broker"]["host"]))
     wait_press, wait_release = make_wait_release(cfg)
     try:
-        while True:
-            if args.text:
+        run_voice_loop(node, args.text, wait_press, wait_release)
+    finally:
+        node.stop()
+    return 0
+
+
+def run_voice_loop(node, text_mode, wait_press, wait_release, max_rounds=None):
+    """음성(또는 키보드) 명령 반복. 한 번의 입력·처리 오류로 노드가 끝나지 않고 다음 입력을 받습니다.
+    Ctrl+C·입력 끝(EOF)에서만 끝납니다. max_rounds는 시험용"""
+    rounds = 0
+    while max_rounds is None or rounds < max_rounds:
+        rounds += 1
+        try:
+            if text_mode:
                 node.listen_once(lambda: None)
             else:
                 wait_press()
                 node.listen_once(wait_release)
-    except (KeyboardInterrupt, EOFError):
-        pass
-    finally:
-        node.stop()
-    return 0
+        except (KeyboardInterrupt, EOFError):
+            break
+        except Exception:
+            logging.getLogger("saypark").exception("명령 처리 오류 (다음 입력을 받습니다)")
+    return rounds
 
 
 def main(argv=None):
