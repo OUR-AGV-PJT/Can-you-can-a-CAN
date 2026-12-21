@@ -141,7 +141,7 @@ const wireObjs = wires.map((x) => {
   const g = new THREE.Group();
   if (x.wireless) {
     for (let k = 1; k <= 4; k++) {
-      const o = new THREE.Mesh(new THREE.TorusGeometry(4 + k * 3, 0.6, 8, 32, Math.PI * 0.7), new THREE.MeshStandardMaterial({ color: 0x2674d9, transparent: true }));
+      const o = new THREE.Mesh(new THREE.TorusGeometry(4 + k * 3, 0.6, 8, 32, Math.PI * 0.7), new THREE.MeshStandardMaterial({ color: x.planned ? x.color : 0x2674d9, transparent: true }));
       o.position.set(a.x + 2 + k * 5, 10, a.z); o.rotation.set(-Math.PI / 2, 0, -Math.PI * 0.35); g.add(o);
     }
   } else {
@@ -162,7 +162,7 @@ const wireObjs = wires.map((x) => {
 
 let active = 'all', selected = null, selectedModule = null, showNames = true, pinLabels = [];
 const pretty = (e) => { const i = e.indexOf('.'); const [m, p] = [e.slice(0, i), e.slice(i + 1)]; return m === 'HM10' && p === 'VCC' ? 'HM-10 VCC' : `${modules[m].name} ${p}`; };
-const ends = (x) => x.wireless ? '블루투스 HM-10 ↔ 진단 PC' : `${pretty(x.from)} → ${pretty(x.to)}`;
+const ends = (x) => x.wireless ? (x.from === 'HM10.VCC' ? '블루투스 HM-10 ↔ 진단 PC' : `${pretty(x.from)} ↔ ${pretty(x.to)} (Wi-Fi)`) : `${pretty(x.from)} → ${pretty(x.to)}`;
 const inGroup = (x) => active === 'all' || x.group === active;
 const touches = (x) => x.from.split('.')[0] === selectedModule || x.to.split('.')[0] === selectedModule;
 const isOn = (o) => selected ? o === selected : selectedModule ? touches(o.data) : inGroup(o.data);
@@ -203,7 +203,7 @@ for (const [g, n] of [['all', '전체'], ...Object.entries(groups)]) {
   const b = document.createElement('button'); b.textContent = n; b.dataset.g = g;
   b.onclick = () => { active = g; selected = selectedModule = null; refresh(); g === 'all' ? setView() : focus(); }; $('groups').append(b);
 }
-$('count').textContent = `모듈 ${Object.keys(modules).length}개, 배선 ${wires.filter((x) => !x.wireless && !x.planned).length}개, 무선 연결 1개, SayPark 계획 배선 ${wires.filter((x) => x.planned).length}개(반투명)`;
+$('count').textContent = `모듈 ${Object.keys(modules).length}개, 배선 ${wires.filter((x) => !x.wireless && !x.planned).length}개, 무선 연결 ${wires.filter((x) => x.wireless).length}개, SayPark 계획 연결 ${wires.filter((x) => x.planned).length}개(반투명)`;
 
 function setView(kind) {
   const asp = camera.aspect, k = Math.max(1, 1.55 / asp);

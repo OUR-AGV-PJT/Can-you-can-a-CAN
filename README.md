@@ -11,7 +11,7 @@
 | 개발 언어 | C (STM32 펌웨어, Jetson CAN 데몬, 리눅스 커널 모듈), Python (Jetson 인식·판단) |
 | 문서 작성일 | 2026-11-28 |
 | 최종 수정일 | 2026-12-10 |
-| 확장 기획 | **SayPark (말하는 대로)**: Raspberry Pi 5를 세 번째 CAN 노드로 추가해 음성으로 목적지 칸을 지시 → [docs/SAYPARK.md](docs/SAYPARK.md) |
+| 확장 기획 | **SayPark (말하는 대로)**: Raspberry Pi 5를 Wi-Fi로 Jetson에 연결해 음성으로 목적지 칸을 지시 → [docs/SAYPARK.md](docs/SAYPARK.md) |
 
 ---
 
@@ -108,7 +108,7 @@
 | F12 | Jetson CAN 게이트웨이 | Jetson | 인식·판단 결과의 CAN 명령 변환 |
 | F13 | 검증 체계 | 개발 환경 | 단위 테스트, 정적 분석, 커버리지, CI |
 | F14 | 차량 상태 드라이버 (`/dev/agv`) | Jetson 커널 | CAN 상태 메시지를 문자 디바이스로 제공 |
-| F15 | (확장) Pi 5 CAN 노드 | Pi 5 + 전체 | Pi 5를 CAN에 연결, Pi 하트비트, 정지 요청 경로 ([SAYPARK.md](docs/SAYPARK.md)) |
+| F15 | (확장) Pi 5 Wi-Fi 노드 | Pi 5 + Jetson | Pi 5와 Jetson을 Wi-Fi(MQTT)로 연결, Pi 하트비트, 정지 요청 경로(Jetson이 CAN `STOP_REQUEST`로 전달) ([SAYPARK.md](docs/SAYPARK.md)) |
 | F16 | (확장) 음성 명령 | Pi 5 | STT → agv-qwen3 명령 해석 → TTS 안내 |
 | F17 | (확장) 색 칸 인식 | Pi 5 | Pi 카메라로 바닥 색 칸·번호 인식, `SLOT_STATUS` 송신 |
 | F18 | (확장) 목표 칸 주행 | Jetson | 선 따라가기와 칸 정보를 결합해 목표 칸 정지·회피 |
@@ -630,7 +630,7 @@ flowchart TB
 | Jetson Nano | 카메라 인식, 주행 판단, 로봇팔 제어, 하트비트 송신, 주행 로그 저장 | 중앙 컴퓨터 (ADAS 제어기) |
 | STM32 | 모터 I2C 제어, 비상정지, 페일세이프, 고장 진단, 최근 상태 보관 | 구동 제어기 (인버터 / 모터 제어기) |
 | 진단 PC | 블루투스로 고장코드 조회·삭제, 고장 해제 요청 | 정비소 진단기 |
-| Raspberry Pi 5 (확장, SayPark) | STT·LLM 명령 해석·색 칸 인식·TTS, Pi 하트비트. 모터 명령은 보내지 않고 정지 요청만 가능 | 인포테인먼트 + 보조 인지 제어기 |
+| Raspberry Pi 5 (확장, SayPark) | STT·LLM 명령 해석·색 칸 인식·TTS, Pi 하트비트. Jetson과 Wi-Fi로 통신하며, 모터 명령은 보내지 않고 정지 요청만 가능 | 인포테인먼트 + 보조 인지 제어기 |
 
 ### 4.3 전원 구성
 
@@ -669,7 +669,7 @@ flowchart LR
 
 - **버스 부하**: 주기 메시지는 초당 약 300개이며, 500kbps에서 최대 약 3,800개/초를 보낼 수 있어 **부하는 약 8%** 로 예상합니다.
 - **롤링 카운터**: 같은 명령이 반복될 때도 메시지가 실제로 새로 도착했는지 확인하는 데 사용합니다.
-- **확장 계획**: SayPark에서 Pi 5용 메시지(0x111 `PI_STOP_REQUEST`, 0x180 `NAV_GOAL`, 0x190 `SLOT_STATUS`, 0x1A0 `NAV_STATUS`, 0x480 `PI_HEARTBEAT`, 0x490 `VOICE_STATE`)를 추가할 예정입니다. 아직 DBC에는 반영하지 않았습니다 → [docs/SAYPARK.md 5장](docs/SAYPARK.md#5-can-메시지-추가-계획)
+- **확장 계획**: SayPark의 Pi 5 메시지(`PI_STOP_REQUEST`, `NAV_GOAL`, `SLOT_STATUS`, `NAV_STATUS`, `PI_HEARTBEAT`, `VOICE_STATE`)는 CAN이 아니라 Pi 5 ↔ Jetson Wi-Fi(MQTT)로 주고받습니다. DBC는 바꾸지 않고, Pi 정지 요청은 Jetson이 기존 `STOP_REQUEST`(0x110)로 전달합니다 → [docs/SAYPARK.md 5장](docs/SAYPARK.md#5-pi-5--jetson-메시지-계획-wi-fi)
 
 ### 4.5 처리 주기와 위치
 
@@ -713,8 +713,9 @@ flowchart LR
 - USB2CAN은 Jetson USB 포트와 USB-A ↔ Micro USB 케이블로 연결합니다. USB2CAN의 DB9 수 커넥터에는 DB9 단자대를 끼우고 나사로 고정합니다.
 - 단자대의 번호는 DB9 핀 번호와 같습니다. DB9 쪽부터 위 줄은 9·8·7·6·GND, 아래 줄은 1·2·3·4·5입니다. 위 줄 7번(CANH)과 아래 줄 2번(CANL)은 꼬아서 트랜시버에, 아래 줄 3번(GND)은 브레드보드 GND 레일에 연결하고 나머지 단자는 비워 둡니다.
 - 단자대 그림([db9-terminal.png](docs/wiring-3d/db9-terminal.png))은 실물 사진을 참고해 GPT 이미지로 만들었습니다.
-- 맨 위 점선 영역은 SayPark 확장(W4) 계획입니다. Raspberry Pi 5에 카메라(CSI), I2S 마이크, USB 스피커, 전원(USB-C 5V)을 붙이고, Pi 5 CAN 인터페이스의 CANH·CANL을 트랜시버 쪽에서 짧게 분기합니다. Pi 5는 버스 중간 노드라 종단 저항을 끕니다. 자세한 기획은 [SAYPARK.md](docs/SAYPARK.md)를 따릅니다.
-- CAN 인터페이스(MCP2515 3.3V 또는 USB-CAN, #96), Pi 5 전원(#121), 마이크 모델(#111)은 아직 정해지지 않아 점선으로 그렸습니다. 정해지면 실선과 실제 핀으로 바꿉니다.
+- 맨 위 점선 영역은 SayPark 확장(W4) 계획입니다. Raspberry Pi 5에 카메라(CSI), I2S 마이크, USB 스피커, 전원(USB-C 5V)을 붙이고, Jetson과는 **Wi-Fi**로 통신합니다. CAN 배선은 바뀌지 않습니다. 자세한 기획은 [SAYPARK.md](docs/SAYPARK.md)를 따릅니다.
+- SayPark 부품 사진([saypark-modules.png](docs/wiring-3d/saypark-modules.png))은 기존 모듈 사진과 같은 방식으로 GPT 이미지로 만들었습니다.
+- Wi-Fi 연결 방식(공유기 또는 Pi 5 AP 모드), Pi 5 전원(#121), 마이크 모델(#111)은 아직 정해지지 않아 점선으로 그렸습니다. 정해지면 실선과 실제 핀으로 바꿉니다.
 - 오른쪽 위 표는 배선·부품과 관련된 열린 이슈입니다(2026-12-21 기준). W3 실물 배선 확인 #70·#72·#89·#73·#74·#75·#42, W4 부품·장착 #114·#96·#111·#108·#117·#121입니다.
 
 #### 실제 배선도
@@ -725,7 +726,7 @@ flowchart LR
 - 확장보드 P2(OLED 커넥터, 3V3·GND·SDA·SCL)의 SDA·SCL만 빼서 브레드보드의 MPU6050 SDA·SCL 열에 함께 꽂습니다. 3V3과 GND는 연결하지 않습니다.
 - GND는 STM32와 Jetson을 잇는 USB 케이블로 공통 연결됩니다. USB를 먼저 연결하고 나중에 뺍니다.
 - USB2CAN은 Jetson 옆면 USB 포트에 케이블로 연결합니다. 왼쪽 아래 사진은 DB9 단자대를 끼운 USB2CAN 실물입니다. 단자대 7·2번의 CANH·CANL을 꼬아서 트랜시버로, 3번 GND를 GND 레일로 보냅니다.
-- 맨 아래에는 가상 배선도와 같은 SayPark 확장(계획) 영역과 열린 이슈 표를 붙였습니다. Pi 5 CAN 인터페이스 방식이 정해지면(#96) 실제 배치를 그림에 추가합니다.
+- 맨 아래에는 가상 배선도와 같은 SayPark 확장(계획) 영역과 열린 이슈 표를 붙였습니다. Pi 5는 Wi-Fi로 연결하므로 이 그림의 CAN 배선은 바뀌지 않습니다. 장착 위치가 정해지면(#117) 실제 배치를 추가합니다.
 - 브레드보드 위쪽 레일은 3V3·GND, 아래쪽 레일은 5V·GND입니다. 핀 위치는 근사치이므로 실물 인쇄를 기준으로 꽂습니다.
 - 모터, 내장 드라이버, 배터리 배선은 그대로 둡니다. P2 커넥터 규격에 맞는 케이블이 필요합니다.
 - STM32 선이나 전원이 빠지면 모터가 마지막 출력을 유지할 수 있으므로, 궤도를 띄운 상태에서 시험합니다.
@@ -984,7 +985,7 @@ agv_boost_pjt/
 | 3단계 | 기록·저장, Jetson 시스템 SW | F11, F12(2차), F14 | 없음 |
 | 4단계 | 자율주행 통합 | 선 따라가기, 표지판 정지, 거리 유지 | 없음 |
 | 상시 | 검증 | F13 | 없음 |
-| 5단계 (확장) | Pi 5 노드 준비 | F15, DBC 확장 | Pi 5·Pi 카메라·마이크·스피커·CAN 인터페이스 추가 |
+| 5단계 (확장) | Pi 5 노드 준비 | F15, Wi-Fi(MQTT) 연결 | Pi 5·Pi 카메라·마이크·스피커 추가, Jetson과 Wi-Fi 연결 |
 | 6단계 (확장) | 음성 파이프라인 | F16 | 없음 |
 | 7단계 (확장) | 색 칸 인식 | F17 | 없음 |
 | 8단계 (확장) | 통합 시연 | F18 | 없음 |

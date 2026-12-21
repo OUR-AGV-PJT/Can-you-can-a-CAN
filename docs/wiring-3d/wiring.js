@@ -32,7 +32,7 @@ const nucleoPins = {
 export const modules = {
   JETSON: {
     name: 'Jetson Nano + JETANK 확장보드', size: [100, 80], pos: [-170, -95], color: 0x1f2a33, kind: 'jetson',
-    pins: { 'USB-A 1': [49, -30], 'USB-A 2': [49, -14], 'BAT+': [-49, -12], 'BAT-': [-49, 12], 'H2-1': [-46, 26], 'H2-2': [-46, 31], 'H3-1': [-40, 37], 'H3-2': [-34, 37], 'P2 SDA': [20, 37], 'P2 SCL': [28, 37] },
+    pins: { 'USB-A 1': [49, -30], 'USB-A 2': [49, -14], 'BAT+': [-49, -12], 'BAT-': [-49, 12], 'H2-1': [-46, 26], 'H2-2': [-46, 31], 'H3-1': [-40, 37], 'H3-2': [-34, 37], 'P2 SDA': [20, 37], 'P2 SCL': [28, 37], 'Wi-Fi': [0, -40] },
     note: '확장보드에 내장된 PCA9685(0x60)와 TB6612FNG로 모터를 구동합니다. P2(OLED 커넥터)의 SDA·SCL만 STM32에 연결하고 GND·3V3은 연결하지 않습니다.',
   },
   USB2CAN: {
@@ -90,8 +90,8 @@ export const modules = {
   // SayPark 확장(W4) 계획 노드입니다. 부품과 연결 방식이 확정되지 않아 planned로 표시합니다.
   PI5: {
     name: 'Raspberry Pi 5 (SayPark, 계획)', size: [85, 56], pos: [-30, -200], color: 0x2d7d46, kind: 'pi5', planned: true,
-    pins: { 'USB-C 전원': [-43, 18], CSI: [-43, -16], I2S: [-43, 1], 'USB 스피커': [43, -18], 'CAN (SPI/USB)': [43, 12] },
-    note: 'STT·agv-qwen3 명령 해석·색 칸 인식·TTS를 처리합니다. 모터 명령은 보내지 않고 STM32에는 정지 요청(PI_STOP_REQUEST)만 보냅니다. 부품 구매 결정 #114.',
+    pins: { 'USB-C 전원': [-43, 18], CSI: [-43, -16], I2S: [-43, 1], 'USB 스피커': [43, -18], 'Wi-Fi': [43, 12] },
+    note: 'STT·agv-qwen3 명령 해석·색 칸 인식·TTS를 처리합니다. Jetson과 Wi-Fi(MQTT)로 통신하고, 모터 명령은 보내지 않습니다. 정지 요청은 Jetson이 CAN STOP_REQUEST로 전달합니다. 부품 구매 결정 #114.',
   },
   PICAM: {
     name: 'Pi 카메라 모듈 (계획)', size: [25, 24], pos: [-112, -228], color: 0x1f6f3f, kind: 'picam', planned: true,
@@ -109,10 +109,10 @@ export const modules = {
     name: 'USB 스피커 (계획)', size: [40, 20], pos: [62, -228], color: 0x2b2f33, kind: 'pispk', planned: true,
     pins: { USB: [-20, 0] }, note: 'TTS 음성 안내용입니다. 전원 사용량 확인, 동작 확인 #111.',
   },
-  PICAN: {
-    name: 'Pi 5 CAN 인터페이스 (미정)', size: [30, 24], pos: [62, -178], color: 0x6b4fa0, kind: 'pican', planned: true,
-    pins: { 'SPI/USB': [-15, 0], CANH: [15, -5], CANL: [15, 5] },
-    note: 'MCP2515 + 3.3V 트랜시버(SPI) 또는 USB-CAN 중 결정해야 합니다. 시중 MCP2515 모듈은 대부분 5V 트랜시버(TJA1050)라 3.3V 제품을 확인합니다. 버스 중간 노드이므로 종단 저항을 끕니다. #96.',
+  PIAP: {
+    name: 'Wi-Fi 공유기 또는 Pi 5 AP (미정)', size: [30, 22], pos: [62, -178], color: 0xe8ecef, kind: 'piap', planned: true,
+    pins: { 'Wi-Fi': [0, -11] },
+    note: 'Pi 5와 Jetson을 같은 Wi-Fi 망에 둡니다. 실습실 공유기, 휴대용 공유기, Pi 5 AP 모드 중 시험 장소에서 정합니다. Pi 5용 CAN 인터페이스는 쓰지 않습니다(2026-12-21 결정).',
   },
   RT: { name: '100Ω 종단 저항 (보유)', size: [10, 6], pos: [40, -122], color: 0xf7f3e8, kind: 'res1', pins: { A: [-5, 0], B: [5, 0] } },
 };
@@ -171,9 +171,8 @@ export const wires = [
   w('PICAM.CSI', 'PI5.CSI', 'gray', 'saypark', 'CSI 22핀 케이블 (Pi 5 전용)', { planned: true, thick: 1.4 }),
   w('PIMIC.I2S', 'PI5.I2S', 'blue', 'saypark', 'I2S (GPIO) 마이크 입력', { planned: true }),
   w('PI5.USB 스피커', 'PISPK.USB', 'gray', 'saypark', 'USB 스피커 (TTS 안내)', { planned: true, thick: 1.4 }),
-  w('PI5.CAN (SPI/USB)', 'PICAN.SPI/USB', 'purple', 'saypark', 'SPI(MCP2515) 또는 USB(USB-CAN), 방식 미정 #96', { planned: true }),
-  w('PICAN.CANH', 'CANX.CANH', 'yellow', 'saypark', 'CANH 분기, 트랜시버 쪽에서 짧게 (Pi 쪽 종단 끔)', { planned: true }),
-  w('PICAN.CANL', 'CANX.CANL', 'green', 'saypark', 'CANL 분기, 트랜시버 쪽에서 짧게 (Pi 쪽 종단 끔)', { planned: true }),
+  w('PI5.Wi-Fi', 'PIAP.Wi-Fi', 'purple', 'saypark', 'Wi-Fi(MQTT): NAV_GOAL·SLOT_STATUS·PI_HEARTBEAT·정지 요청 송신, NAV_STATUS 수신', { planned: true, wireless: true }),
+  w('JETSON.Wi-Fi', 'PIAP.Wi-Fi', 'purple', 'saypark', 'Jetson 내장 Wi-Fi(JETANK 안테나), MQTT 브로커는 Jetson에 둠', { planned: true, wireless: true }),
 ];
 
 // 존재하지 않는 핀과 STM32 핀 중복을 찾습니다.
