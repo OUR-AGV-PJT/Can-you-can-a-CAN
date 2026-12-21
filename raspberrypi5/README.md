@@ -68,7 +68,23 @@ cp config.example.json config.json      # 브로커 주소(Jetson Wi-Fi IP), 장
 | 칸 색 | `vision.slot_colors` (칸 번호 → 색), `vision.hsv_ranges` | `python3 -m saypark_pi detect --camera` |
 
 - whisper.cpp: `git clone https://github.com/ggml-org/whisper.cpp ~/whisper.cpp && cd ~/whisper.cpp && cmake -B build && cmake --build build -j4 && sh ./models/download-ggml-model.sh base`
-- I2S 마이크는 `/boot/firmware/config.txt`에 마이크에 맞는 dtoverlay를 넣어야 ALSA 장치로 잡힙니다. 모델이 정해지면(#111) 이 표에 적습니다.
+- I2S 마이크는 `/boot/firmware/config.txt`에 `dtparam=i2s=on`과 `dtoverlay=googlevoicehat-soundcard`를 넣고 재부팅하면 ALSA 장치로 잡힙니다. INMP441 기준 후보 설정이며, 실물로 확인한 뒤(#111) 확정합니다.
+
+### 3.1 마이크·버튼 배선 (Pi 5 40핀 헤더)
+
+| 부품 핀 | Pi 5 물리 핀 | 신호 | 비고 |
+|---|---|---|---|
+| INMP441 VDD | **1번** | 3.3V | 3.3V 전용, 5V(2·4번)에 연결 금지 |
+| INMP441 GND | **6번** | GND | |
+| INMP441 L/R | **14번** | GND | GND에 묶으면 왼쪽 채널로 출력 |
+| INMP441 SCK | **12번** | GPIO18 (PCM_CLK) | 비트 클록 |
+| INMP441 WS | **35번** | GPIO19 (PCM_FS) | 좌우 채널 클록 |
+| INMP441 SD | **38번** | GPIO20 (PCM_DIN) | 마이크 데이터 → Pi |
+| 말하기 버튼 한쪽 | **11번** | GPIO17 | 내부 풀업, `config.json`의 `ptt.gpio_pin` = 17 |
+| 말하기 버튼 다른 쪽 | **9번** | GND | 저항 필요 없음 |
+
+- 물리 핀 번호는 1번(3.3V)부터 지그재그로 셉니다. 홀수(1~39)는 보드 안쪽 줄, 짝수(2~40)는 보드 가장자리 줄입니다. 헤더가 위쪽 가장자리에 오게 놓으면 1번이 왼쪽 아래(안쪽 줄)입니다.
+- I2S 선(SCK·WS·SD)은 20cm 이내로 짧게 둡니다. 배선도: [docs/wiring-3d/wiring-diagram.png](../docs/wiring-3d/wiring-diagram.png) 맨 위 SayPark 영역
 - `vision.hsv_ranges`가 `null`이면 `vision.py`의 기본값을 씁니다. 조명 3종 × 거리 3단계 촬영(#113) 뒤 조정합니다.
 - 칸 번호는 칸 규격(#104)이 정해지기 전까지 "칸마다 색 하나"로 가정합니다(1 빨강, 2 파랑, 3 초록, 4 노랑).
 

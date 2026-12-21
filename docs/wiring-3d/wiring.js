@@ -7,6 +7,9 @@ function row(names, x, z, dx, dz) {
 
 // NUCLEO-64의 morpho 19행을 기준으로 실제 핀 위치를 계산합니다.
 const R = (r) => -8 + (r - 1) * P;
+// Raspberry Pi 5 40핀 헤더: 물리 핀 번호 → 위치. 짝수 핀(2,4,...)은 보드 가장자리 줄, 홀수 핀은 안쪽 줄입니다.
+const piHeader = (n) => [-24 + Math.floor((n - 1) / 2) * P, n % 2 ? -22.5 : -25];
+
 const nucleoPins = {
   'USB (CN1)': [0, -42],
   '3V3 (CN6-4)': [-25, R(8)],
@@ -90,7 +93,12 @@ export const modules = {
   // SayPark 확장(W4) 계획 노드입니다. 부품과 연결 방식이 확정되지 않아 planned로 표시합니다.
   PI5: {
     name: 'Raspberry Pi 5 (SayPark, 계획)', size: [85, 56], pos: [-30, -200], color: 0x2d7d46, kind: 'pi5', planned: true,
-    pins: { 'USB-C 전원': [-43, 18], CSI: [-43, -16], I2S: [-43, 1], 'USB 스피커': [43, -18], 'Wi-Fi': [43, 12] },
+    pins: {
+      'USB-C 전원': [-43, 18], CSI: [-43, -16], 'USB 스피커': [43, -18], 'Wi-Fi': [43, 12],
+      // I2S 마이크·버튼이 쓰는 40핀 헤더 핀 (물리 번호)
+      '1 3V3': piHeader(1), '6 GND': piHeader(6), '9 GND': piHeader(9), '11 GPIO17': piHeader(11),
+      '12 GPIO18 PCM_CLK': piHeader(12), '14 GND': piHeader(14), '35 GPIO19 PCM_FS': piHeader(35), '38 GPIO20 PCM_DIN': piHeader(38),
+    },
     note: 'STT·agv-qwen3 명령 해석·색 칸 인식·TTS를 처리합니다. Jetson과 Wi-Fi(MQTT)로 통신하고, 모터 명령은 보내지 않습니다. 정지 요청은 Jetson이 CAN STOP_REQUEST로 전달합니다. 부품 구매 결정 #114.',
   },
   PICAM: {
@@ -99,7 +107,13 @@ export const modules = {
   },
   PIMIC: {
     name: 'I2S MEMS 마이크 (계획)', size: [16, 14], pos: [-112, -200], color: 0x1d4f9a, kind: 'pimic', planned: true,
-    pins: { I2S: [8, 0] }, note: '음성 명령 입력용입니다. 예: INMP441. 모델 확정 필요, 동작 확인 #111.',
+    pins: row(['VDD', 'GND', 'L/R', 'WS', 'SCK', 'SD'], -6.3, 6, P, 0),
+    note: '음성 명령 입력용 INMP441(예정). VDD→1번(3.3V), GND→6번, L/R→14번(GND, 왼쪽 채널), SCK→12번(GPIO18), WS→35번(GPIO19), SD→38번(GPIO20). 3.3V 전용이므로 5V에 연결하지 않습니다. 모델 확정·동작 확인 #111.',
+  },
+  PIBTN: {
+    name: '말하기 버튼 (push-to-talk, 계획)', size: [12, 12], pos: [-160, -200], color: 0x2b2f33, kind: 'pibtn', planned: true,
+    pins: { A: [-3, 6], B: [3, 6] },
+    note: '누르는 동안 녹음합니다. 한쪽은 11번(GPIO17), 다른 쪽은 9번(GND). 내부 풀업을 쓰므로 저항은 필요 없습니다. config.json ptt.gpio_pin = 17.',
   },
   PIPWR: {
     name: 'Pi 5 전원 USB-C 5V (미정)', size: [30, 20], pos: [-112, -172], color: 0x3b4248, kind: 'pipwr', planned: true,
@@ -169,7 +183,14 @@ export const wires = [
   // SayPark 확장(W4, 계획). 확정되면 planned를 지우고 실제 핀으로 바꿉니다.
   w('PIPWR.5V', 'PI5.USB-C 전원', 'red', 'saypark', 'Pi 5 전원 USB-C 5V (공급원 미정, #121)', { planned: true, thick: 1.4 }),
   w('PICAM.CSI', 'PI5.CSI', 'gray', 'saypark', 'CSI 22핀 케이블 (Pi 5 전용)', { planned: true, thick: 1.4 }),
-  w('PIMIC.I2S', 'PI5.I2S', 'blue', 'saypark', 'I2S (GPIO) 마이크 입력', { planned: true }),
+  w('PIMIC.VDD', 'PI5.1 3V3', 'orange', 'saypark', 'INMP441 VDD → 1번 핀 3.3V', { planned: true }),
+  w('PIMIC.GND', 'PI5.6 GND', 'black', 'saypark', 'INMP441 GND → 6번 핀', { planned: true }),
+  w('PIMIC.L/R', 'PI5.14 GND', 'black', 'saypark', 'INMP441 L/R → 14번 핀 GND (왼쪽 채널로 출력)', { planned: true }),
+  w('PIMIC.SCK', 'PI5.12 GPIO18 PCM_CLK', 'teal', 'saypark', 'INMP441 SCK(BCLK) → 12번 핀 GPIO18 (PCM_CLK)', { planned: true }),
+  w('PIMIC.WS', 'PI5.35 GPIO19 PCM_FS', 'blue', 'saypark', 'INMP441 WS(LRCLK) → 35번 핀 GPIO19 (PCM_FS)', { planned: true }),
+  w('PIMIC.SD', 'PI5.38 GPIO20 PCM_DIN', 'green', 'saypark', 'INMP441 SD(데이터) → 38번 핀 GPIO20 (PCM_DIN)', { planned: true }),
+  w('PIBTN.A', 'PI5.11 GPIO17', 'purple', 'saypark', '말하기 버튼 → 11번 핀 GPIO17 (내부 풀업, 누르면 0)', { planned: true }),
+  w('PIBTN.B', 'PI5.9 GND', 'black', 'saypark', '말하기 버튼 → 9번 핀 GND', { planned: true }),
   w('PI5.USB 스피커', 'PISPK.USB', 'gray', 'saypark', 'USB 스피커 (TTS 안내)', { planned: true, thick: 1.4 }),
   w('PI5.Wi-Fi', 'PIAP.Wi-Fi', 'purple', 'saypark', 'Wi-Fi(MQTT): NAV_GOAL·SLOT_STATUS·PI_HEARTBEAT·정지 요청 송신, NAV_STATUS 수신', { planned: true, wireless: true }),
   w('JETSON.Wi-Fi', 'PIAP.Wi-Fi', 'purple', 'saypark', 'Jetson 내장 Wi-Fi(JETANK 안테나), MQTT 브로커는 Jetson에 둠', { planned: true, wireless: true }),

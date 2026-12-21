@@ -715,6 +715,7 @@ flowchart LR
 - 단자대 그림([db9-terminal.png](docs/wiring-3d/db9-terminal.png))은 실물 사진을 참고해 GPT 이미지로 만들었습니다.
 - 맨 위 점선 영역은 SayPark 확장(W4) 계획입니다. Raspberry Pi 5에 카메라(CSI), I2S 마이크, USB 스피커, 전원(USB-C 5V)을 붙이고, Jetson과는 **Wi-Fi**로 통신합니다. CAN 배선은 바뀌지 않습니다. 자세한 기획은 [SAYPARK.md](docs/SAYPARK.md)를 따릅니다.
 - SayPark 부품 사진([saypark-modules.png](docs/wiring-3d/saypark-modules.png))은 기존 모듈 사진과 같은 방식으로 GPT 이미지로 만들었습니다.
+- I2S 마이크(INMP441)와 말하기 버튼은 Pi 5 40핀 헤더에 연결합니다. VDD 1번(3.3V), GND 6번, L/R 14번(GND), SCK 12번(GPIO18), WS 35번(GPIO19), SD 38번(GPIO20), 버튼 11번(GPIO17)·9번(GND)입니다. 표와 헤더 그림은 SayPark 영역 아래쪽에 있습니다.
 - Wi-Fi 연결 방식(공유기 또는 Pi 5 AP 모드), Pi 5 전원(#121), 마이크 모델(#111)은 아직 정해지지 않아 점선으로 그렸습니다. 정해지면 실선과 실제 핀으로 바꿉니다.
 - 오른쪽 위 표는 배선·부품과 관련된 열린 이슈입니다(2026-12-21 기준). W3 실물 배선 확인 #70·#72·#89·#73·#74·#75·#42, W4 부품·장착 #114·#96·#111·#108·#117·#121입니다.
 

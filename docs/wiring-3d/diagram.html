@@ -1,17 +1,17 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><title>AGV Boost 배선도</title><link rel="icon" href="data:,">
 <style>body{margin:0;background:#fff;font-family:"Malgun Gothic",sans-serif}svg{display:block}</style></head>
-<body><svg id="s" xmlns="http://www.w3.org/2000/svg" width="2900" height="2030" viewBox="0 0 2900 2030"></svg>
+<body><svg id="s" xmlns="http://www.w3.org/2000/svg" width="2900" height="2210" viewBox="0 0 2900 2210"></svg>
 <script type="module">
 import { wires as all, validate } from './wiring.js';
 // 내장 드라이버를 쓰므로 외부 드라이버·저항·퓨즈와 관련된 선을 뺍니다.
 const wires = all.filter((x) => ![x.from, x.to].some((e) => /^(TB|RES|FUSE|BAT)\./.test(e) || /^JETSON\.(BAT|12VCC|GND)/.test(e)));
 const S = document.getElementById('s'), NS = S.namespaceURI;
 const make = (t, a, txt) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; return e; };
-// 위쪽 390px은 SayPark 확장 영역(top)이고, 기존 배선도는 그 아래(G)로 390px 내려 그립니다.
+// 위쪽 570px은 SayPark 확장 영역(top)이고, 기존 배선도는 그 아래(G)로 570px 내려 그립니다.
 const top = (t, a, txt) => { const e = make(t, a, txt); S.append(e); return e; };
-top('rect', { width: 2900, height: 2030, fill: '#fff' });
-const G = top('g', { transform: 'translate(0,390)' });
+top('rect', { width: 2900, height: 2210, fill: '#fff' });
+const G = top('g', { transform: 'translate(0,570)' });
 const el = (t, a, txt) => { const e = make(t, a, txt); G.append(e); return e; };
 const hex = (c) => '#' + c.toString(16).padStart(6, '0');
 el('rect', { width: 2900, height: 1640, fill: '#fff' });
@@ -75,7 +75,10 @@ const R = {
   'JETSON.P2 SDA>NUCLEO.PB7 (CN7-21)': 'manual', 'JETSON.P2 SCL>NUCLEO.D10 PB6': 'manual', 'JETSON.H2-1>ML.1': 'manual', 'JETSON.H2-2>ML.2': 'manual', 'JETSON.H3-1>MR.1': 'manual', 'JETSON.H3-2>MR.2': 'manual', 'BAT.+>JETSON.BAT+': 'manual', 'BAT.->JETSON.BAT-': 'manual',
   'USB2CAN.DB9>DB9T.DB9': 'manual', 'DB9T.7 CANH>CANX.CANH': 'twist', 'DB9T.2 CANL>CANX.CANL': 'twist', 'HM10.VCC>PC.BLE': 'wireless',
   'DB9T.3 GND>RAIL.GND-1': () => bus('DB9T.3 GND', 1360, 'GND'),
-  'PIPWR.5V>PI5.USB-C 전원': 'manual', 'PICAM.CSI>PI5.CSI': 'manual', 'PIMIC.I2S>PI5.I2S': 'manual', 'PI5.USB 스피커>PISPK.USB': 'manual',
+  'PIPWR.5V>PI5.USB-C 전원': 'manual', 'PICAM.CSI>PI5.CSI': 'manual',  'PI5.USB 스피커>PISPK.USB': 'manual',
+  'PIMIC.VDD>PI5.1 3V3': 'manual', 'PIMIC.GND>PI5.6 GND': 'manual', 'PIMIC.L/R>PI5.14 GND': 'manual',
+  'PIMIC.SCK>PI5.12 GPIO18 PCM_CLK': 'manual', 'PIMIC.WS>PI5.35 GPIO19 PCM_FS': 'manual', 'PIMIC.SD>PI5.38 GPIO20 PCM_DIN': 'manual',
+  'PIBTN.A>PI5.11 GPIO17': 'manual', 'PIBTN.B>PI5.9 GND': 'manual',
   'PI5.Wi-Fi>PIAP.Wi-Fi': 'manual', 'JETSON.Wi-Fi>PIAP.Wi-Fi': 'manual',
   'CANX.CANH>RT.A': () => [[1770, 130], [1770, 142]], 'CANX.CANL>RT.B': () => [[1770, 180], [1770, 168]],
   'CANX.CRX>NUCLEO.D15 PB8': () => lane('CANX.CRX', 'NUCLEO.D15 PB8', 2285), 'CANX.CTX>NUCLEO.D14 PB9': () => lane('CANX.CTX', 'NUCLEO.D14 PB9', 2303),
@@ -173,18 +176,17 @@ function spic([sx, sy, sw, sh], x, y, k) {
 }
 const SP = { pi5: [37, 95, 476, 344], cam: [649, 49, 250, 445], mic: [1121, 100, 311, 334], spk: [20, 558, 464, 442], pwr: [553, 567, 442, 433], ap: [1064, 582, 438, 408] };
 const stext = (x, y, t, o = {}) => top('text', { x, y, 'font-size': 16, fill: '#3d4a53', 'text-anchor': 'middle', ...o }, t);
-top('rect', { x: 20, y: 12, width: 2860, height: 362, rx: 12, fill: '#f6f8f9', stroke: '#9fb0bb', 'stroke-width': 2, 'stroke-dasharray': '12 8' });
+top('rect', { x: 20, y: 12, width: 2860, height: 545, rx: 12, fill: '#f6f8f9', stroke: '#9fb0bb', 'stroke-width': 2, 'stroke-dasharray': '12 8' });
 top('text', { x: 44, y: 46, 'font-size': 24, 'font-weight': 700, fill: '#1d2429' }, 'SayPark 확장 노드 (W4 계획 · Pi 5 ↔ Jetson은 Wi-Fi, CAN 배선 변경 없음)');
 // Wi-Fi 연결선: Pi 5 · 공유기 · Jetson이 같은 망 (점선)
-const wifi = [[181, 322], [181, 352], [1309, 352], [1309, 326]];
-for (const pts of [wifi, [[222, 352], [222, 418]]]) {
+const wifi = [[181, 322], [181, 345], [1309, 345], [1309, 326]];
+for (const pts of [wifi, [[181, 345], [30, 345], [30, 655], [44, 655]]]) {
   const d = 'M' + pts.map((q) => q.join(',')).join('L');
   top('path', { d, fill: 'none', stroke: '#fff', 'stroke-width': 9 });
   top('path', { d, fill: 'none', stroke: '#8647c7', 'stroke-width': 5, 'stroke-dasharray': '12 7', 'stroke-linecap': 'round' });
 }
-top('path', { d: 'M212,404 L222,420 L232,404', fill: 'none', stroke: '#8647c7', 'stroke-width': 4 });
-top('text', { x: 745, y: 343, 'font-size': 17, 'font-weight': 700, fill: '#6b4fa0', 'text-anchor': 'middle', stroke: '#f6f8f9', 'stroke-width': 6, 'paint-order': 'stroke' }, 'Wi-Fi (MQTT): NAV_GOAL · SLOT_STATUS · PI_HEARTBEAT · 정지 요청 → Jetson,  NAV_STATUS → Pi 5');
-top('text', { x: 236, y: 400, 'font-size': 15, fill: '#6b4fa0' }, 'Jetson 내장 Wi-Fi');
+top('path', { d: 'M38,645 L52,655 L38,665', fill: 'none', stroke: '#8647c7', 'stroke-width': 4 });   // Jetson 내장 Wi-Fi로
+top('text', { x: 745, y: 337, 'font-size': 17, 'font-weight': 700, fill: '#6b4fa0', 'text-anchor': 'middle', stroke: '#f6f8f9', 'stroke-width': 6, 'paint-order': 'stroke' }, 'Wi-Fi (MQTT): NAV_GOAL · SLOT_STATUS · PI_HEARTBEAT · 정지 요청 → Jetson,  NAV_STATUS → Pi 5');
 for (const [cx, cy] of [[330, 92], [1400, 120]]) for (let k = 1; k <= 3; k++) top('path', { d: `M${cx - k * 9},${cy - k * 4} q${k * 9},${-k * 7} ${k * 18},0`, fill: 'none', stroke: '#8647c7', 'stroke-width': 3.5, 'stroke-linecap': 'round' });
 // Raspberry Pi 5 (보유)
 spic(SP.pi5, 50, 72, 0.55);
@@ -194,12 +196,53 @@ stext(181, 306, 'STT · agv-qwen3 · 색 칸 인식 · TTS');
 top('rect', { x: 345, y: 60, width: 850, height: 262, rx: 10, fill: '#fff', stroke: '#5b6b78', 'stroke-width': 2, 'stroke-dasharray': '8 5' });
 top('text', { x: 360, y: 84, 'font-size': 17, 'font-weight': 700, fill: '#1d2429' }, 'Pi 5에 연결하는 부품 (계획)');
 spic(SP.cam, 375, 96, 0.38); stext(423, 290, 'Pi 카메라 · CSI', { 'font-weight': 700 }); stext(423, 310, '#108 · #111');
-spic(SP.mic, 548, 128, 0.38); stext(607, 290, 'I2S 마이크 (예: INMP441)', { 'font-weight': 700 }); stext(607, 310, '모델 미정 · #111');
+spic(SP.mic, 548, 128, 0.38); stext(607, 290, 'I2S 마이크 (예: INMP441)', { 'font-weight': 700 }); stext(607, 310, '핀 연결은 아래 표 · #111');
 spic(SP.spk, 715, 118, 0.32); stext(789, 290, 'USB 스피커', { 'font-weight': 700 }); stext(789, 310, 'TTS 안내 · #111');
 spic(SP.pwr, 920, 108, 0.36); stext(1000, 290, 'USB-C 5V 전원', { 'font-weight': 700 }); stext(1000, 310, '배터리 분기 또는 보조배터리 · #121');
 // Wi-Fi 공유기 (또는 Pi 5 AP 모드)
 spic(SP.ap, 1230, 110, 0.36);
 stext(1309, 290, 'Wi-Fi 공유기 또는 Pi 5 AP', { 'font-weight': 700 }); stext(1309, 310, '시험 장소에서 결정 (미정)');
+// I2S 마이크(INMP441)·말하기 버튼 → Pi 5 40핀 헤더 (물리 핀 번호)
+top('text', { x: 50, y: 384, 'font-size': 18, 'font-weight': 700, fill: '#1d2429' }, 'I2S 마이크(INMP441) · 말하기 버튼 → Pi 5 40핀 헤더 (번호는 물리 핀 번호)');
+const MIC = [['VDD', '#f07c1b', '1번 핀 · 3.3V (5V 연결 금지)'], ['GND', '#22262a', '6번 핀 · GND'], ['L/R', '#22262a', '14번 핀 · GND (왼쪽 채널)'],
+  ['SCK', '#0c9aa8', '12번 핀 · GPIO18 (PCM_CLK)'], ['WS', '#2674d9', '35번 핀 · GPIO19 (PCM_FS)'], ['SD', '#2e9b4f', '38번 핀 · GPIO20 (PCM_DIN)'],
+  ['버튼', '#8647c7', '11번 핀 · GPIO17 ↔ 9번 핀 · GND']];
+MIC.forEach(([n, c, t], i) => {
+  const y = 412 + i * 21;
+  top('rect', { x: 50, y: y - 14, width: 58, height: 19, rx: 4, fill: c });
+  top('text', { x: 79, y: y, 'font-size': 14, 'font-weight': 700, fill: '#fff', 'text-anchor': 'middle' }, n);
+  top('text', { x: 118, y: y, 'font-size': 15, fill: '#1d2429' }, t);
+});
+// 40핀 헤더 그림: 헤더가 보드 위쪽 가장자리에 오게 놓고 본 모습. 위 줄(가장자리) 짝수 2~40, 아래 줄(안쪽) 홀수 1~39, 1번 핀이 왼쪽 끝
+const HX = 525, HP = 32, HY = { even: 455, odd: 487 };
+const hpos = (n) => [HX + Math.floor((n - 1) / 2) * HP, n % 2 ? HY.odd : HY.even];
+top('rect', { x: 500, y: 436, width: 655, height: 70, rx: 8, fill: '#1f6f3f' });
+top('rect', { x: 508, y: 440, width: 639, height: 62, rx: 4, fill: '#1b1d20' });
+const USED = { 1: ['VDD', '#f07c1b', 1], 9: ['버튼 GND', '#22262a', 1], 11: ['버튼', '#8647c7', 2], 35: ['WS', '#2674d9', 1],
+  6: ['GND', '#22262a', 1], 12: ['SCK', '#0c9aa8', 1], 14: ['L/R', '#22262a', 2], 38: ['SD', '#2e9b4f', 1] };
+for (let n = 1; n <= 40; n++) {
+  const [x, y] = hpos(n), u = USED[n];
+  if (u) {
+    const up = n % 2 === 0;           // 짝수 핀은 위 줄 → 이름표를 위에
+    const ty = up ? (u[2] === 1 ? 428 : 412) : (u[2] === 1 ? 522 : 538);
+    top('line', { x1: x, y1: y, x2: x, y2: ty + (up ? 4 : -14), stroke: u[1], 'stroke-width': 3 });
+    const w = u[0].length * 12 + 14;
+    top('rect', { x: x - w / 2, y: ty - 14, width: w, height: 19, rx: 4, fill: u[1] });
+    top('text', { x, y: ty, 'font-size': 13, 'font-weight': 700, fill: '#fff', 'text-anchor': 'middle' }, u[0]);
+  }
+  top('circle', { cx: x, cy: y, r: 11, fill: u ? u[1] : '#c9a227', stroke: '#fff', 'stroke-width': u ? 2 : 1 });
+  top('text', { x, y: y + 4, 'font-size': 11, 'font-weight': 700, fill: u ? '#fff' : '#3a2f05', 'text-anchor': 'middle' }, String(n));
+}
+['Pi 5 40핀 헤더', '위 줄(가장자리): 짝수 2~40', '아래 줄(안쪽): 홀수 1~39', '1번 핀(3.3V) = 왼쪽 끝'].forEach((t, i) =>
+  top('text', { x: 1175, y: 452 + i * 20, 'font-size': 15, fill: '#3d4a53', 'font-weight': i ? 400 : 700 }, t));
+// 마이크 설정 메모
+top('rect', { x: 1450, y: 372, width: 1414, height: 172, rx: 10, fill: '#fff', stroke: '#c9d2d8', 'stroke-width': 2 });
+top('text', { x: 1472, y: 402, 'font-size': 19, 'font-weight': 700, fill: '#1d2429' }, '마이크·버튼 설정 (실물 확인 #111)');
+['/boot/firmware/config.txt에 dtparam=i2s=on, dtoverlay=googlevoicehat-soundcard 추가 (INMP441 후보 설정, 재부팅)',
+ 'arecord -l로 장치 이름 확인 → raspberrypi5/config.json의 audio.mic_device에 입력',
+ 'INMP441은 3.3V 전용입니다. L/R을 GND에 묶어 왼쪽 채널 하나로 녹음하고, I2S 선은 20cm 이내로 짧게 둡니다.',
+ '말하기 버튼은 11번(GPIO17)과 9번(GND) 사이에 연결합니다. 내부 풀업을 쓰므로 저항이 필요 없습니다 (config.json ptt.gpio_pin = 17).']
+  .forEach((t, i) => top('text', { x: 1472, y: 432 + i * 28, 'font-size': 16, fill: '#1d2429' }, '· ' + t));
 // 배선·부품 관련 열린 이슈 (2026-12-21 기준)
 top('rect', { x: 1450, y: 26, width: 1414, height: 334, rx: 10, fill: '#fff', stroke: '#c9d2d8', 'stroke-width': 2 });
 top('text', { x: 1472, y: 58, 'font-size': 20, 'font-weight': 700, fill: '#1d2429' }, '배선·부품 관련 열린 이슈 (2026-12-21 기준)');
