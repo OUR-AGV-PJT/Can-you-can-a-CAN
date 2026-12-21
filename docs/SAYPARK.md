@@ -135,7 +135,8 @@ flowchart LR
 |---|---|---|---|
 | Raspberry Pi 5 | 음성·비전 AI 노드 | - | 보유 확인: 8GB, 64비트 Debian 13 (PJT13에서 Qt 제어기·Ollama 실행) |
 | Raspberry Pi 카메라 모듈 | 색 칸 촬영 | CSI (Pi 5 전용 22핀 케이블) | 모듈 종류 확인 필요 |
-| I2S MEMS 마이크 (예: INMP441) | 음성 명령 입력 | GPIO I2S | 모델 확정 필요 |
+| I2S MEMS 마이크 (예: INMP441) | 음성 명령 입력 | Pi 5 40핀: VDD 1번(3.3V), GND 6번, L/R 14번(GND), SCK 12번(GPIO18), WS 35번(GPIO19), SD 38번(GPIO20) | 모델 확정 필요, `dtoverlay=googlevoicehat-soundcard` 후보 |
+| 말하기 버튼 (push-to-talk) | 누르는 동안 녹음 | Pi 5 40핀: 11번(GPIO17) ↔ 9번(GND), 내부 풀업 | 택트 스위치 |
 | USB 스피커 | TTS 음성 안내 | USB | 전원 사용량 확인 |
 | Wi-Fi 연결 | Pi 5 ↔ Jetson 통신 | Pi 5 내장 Wi-Fi, Jetson 내장 Wi-Fi(JETANK 안테나) | 공유기(실습실 또는 휴대용) 또는 Pi 5 AP 모드 중 선택. Pi 5용 CAN 인터페이스는 **사지 않음** (2026-12-21 Wi-Fi로 결정) |
 | Pi 5 전원 | Pi 5 구동 | USB-C 5V | AGV 배터리 분기 또는 별도 보조배터리 결정 필요 |
