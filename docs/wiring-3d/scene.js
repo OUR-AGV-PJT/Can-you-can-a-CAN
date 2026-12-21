@@ -49,7 +49,7 @@ function cyl(g, r, h, x, y, z, m, axis = 'y') {
 const desk = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1200), mat(0xb9c4c9, 0.95));
 desk.rotation.x = -Math.PI / 2; desk.receiveShadow = true; scene.add(desk);
 
-const TOP = { motor: 18, battery: 12, fuse: 9 };
+const TOP = { motor: 18, battery: 12, fuse: 9, db9t: 9 };
 const details = {
   nucleo(g) {
     box(g, 38, 1, 22, 0, 2.2, -30, mat(0xe6e9ea)); box(g, 8, 4, 8, 0, 4, -38, M.metal);
@@ -68,6 +68,12 @@ const details = {
   usb2can(g) {
     box(g, 8, 3, 8, -25, 3.4, 0, M.metal); box(g, 7, 1.6, 7, 2, 2.8, 2, M.chip);
     box(g, 10, 11, 31, 25, 7, 0, M.metal); box(g, 6, 8, 17, 32, 7, 0, M.metal); box(g, 5, 5, 3, -5, 4, -11, M.header);
+  },
+  db9t(g) { // DB9 암 커넥터(왼쪽)와 2단 나사 단자: 위 줄 9·8·7·6·GND, 아래 줄 1~5 (DB9 쪽부터)
+    box(g, 7, 10, 22, -15.5, 6, 0, M.chip); box(g, 2, 7, 13, -19.5, 6, 0, M.metal);
+    for (const z of [-11, 11]) box(g, 4, 3, 3, -15.5, 11.5, z, M.metal);
+    box(g, 30, 7, 6.5, 5, 5, -6, mat(0x3fbf6a, 0.5)); box(g, 30, 5, 6.5, 5, 4, 6, mat(0x3fbf6a, 0.5));
+    for (let k = 0; k < 5; k++) { cyl(g, 1.6, 1, -7 + k * 6, 8.8, -6, M.metal); cyl(g, 1.6, 1, -7 + k * 6, 6.8, 6, M.metal); }
   },
   canx(g) { box(g, 8, 9, 11, -10, 6, 0, M.blue); box(g, 5, 1.4, 4, 2, 2.6, 0, M.chip); box(g, 2.5, 3, 11, 11, 3.3, 0, M.header); },
   mpu(g) { box(g, 4, 1, 4, 0, 2.4, -2, M.chip); box(g, 14, 2.5, 2.5, -0.5, 3, 6, M.header); },
@@ -100,6 +106,7 @@ for (const [id, m] of Object.entries(modules)) {
     if (m.kind !== 'pc') cyl(g, 0.5, 5, x, py - 2, z, M.gold);
     pinWorld[`${id}.${p}`] = pin.add(g.position);
   }
+  if (m.planned) g.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.5; } }); // 계획 노드는 반투명
   g.traverse((o) => { if (o.isMesh) { o.userData.module = id; pickables.push(o); } });
   scene.add(g); moduleObjs[id] = g;
   const h = { motor: 42, battery: 28, jetson: 34, pc: 46 }[m.kind] ?? 18;
@@ -139,8 +146,8 @@ const wireObjs = wires.map((x) => {
     }
   } else {
     const path = x.twist
-      ? twistPath(pinWorld['USB2CAN.DB9-7 CANH'], pinWorld['USB2CAN.DB9-2 CANL'], pinWorld['CANX.CANH'], pinWorld['CANX.CANL'], x.twist)
-      : basePath(a, b, i);
+      ? twistPath(pinWorld['DB9T.7 CANH'], pinWorld['DB9T.2 CANL'], pinWorld['CANX.CANH'], pinWorld['CANX.CANL'], x.twist)
+      : x.direct ? new THREE.LineCurve3(a, b) : basePath(a, b, i);
     const m = new THREE.MeshStandardMaterial({ color: x.color, roughness: 0.5, transparent: true });
     g.add(new THREE.Mesh(new THREE.TubeGeometry(path, x.twist ? 320 : 64, x.thick ?? 0.95, 10), m));
     for (const e of [a, b]) { // 듀폰 커넥터
@@ -165,7 +172,8 @@ function refresh() {
   const seen = new Set();
   for (const o of wireObjs) {
     const on = isOn(o);
-    o.group.traverse((c) => { if (c.isMesh) { c.material.opacity = on ? 1 : 0.07; c.material.depthWrite = on; c.castShadow = on; } });
+    const full = o.data.planned ? 0.45 : 1; // 계획 배선은 반투명
+    o.group.traverse((c) => { if (c.isMesh) { c.material.opacity = on ? full : 0.07; c.material.depthWrite = on; c.castShadow = on; } });
     if (on && (selected || selectedModule || active !== 'all') && !o.data.wireless) {
       [o.data.from, o.data.to].forEach((e, k) => {
         if (seen.has(e)) return; seen.add(e);
@@ -195,7 +203,7 @@ for (const [g, n] of [['all', '전체'], ...Object.entries(groups)]) {
   const b = document.createElement('button'); b.textContent = n; b.dataset.g = g;
   b.onclick = () => { active = g; selected = selectedModule = null; refresh(); g === 'all' ? setView() : focus(); }; $('groups').append(b);
 }
-$('count').textContent = `모듈 ${Object.keys(modules).length}개, 배선 ${wires.filter((x) => !x.wireless).length}개, 무선 연결 1개`;
+$('count').textContent = `모듈 ${Object.keys(modules).length}개, 배선 ${wires.filter((x) => !x.wireless && !x.planned).length}개, 무선 연결 1개, SayPark 계획 배선 ${wires.filter((x) => x.planned).length}개(반투명)`;
 
 function setView(kind) {
   const asp = camera.aspect, k = Math.max(1, 1.55 / asp);
