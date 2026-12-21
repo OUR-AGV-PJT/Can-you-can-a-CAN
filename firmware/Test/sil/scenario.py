@@ -12,6 +12,8 @@
   S6 고장 기록 txt      : 진단 도구 log(0xBA)로 S3~S5 고장 기록을 txt에 저장, 위치·원인·측정값 확인, ecu_sim 직접 기록과 비교
   S7 진단 부하 (#12)    : 주행 중 진단 요청 300회를 2ms 간격으로 몰아 보냄 → 응답 300/300, 한 주기 64바이트 상한으로
                          나눠 처리, ESTOP_STATUS(10ms)·ECU_STATUS(100ms) 주기 유지, Os overrun 증가 없음(무부하 구간과 비교)
+  S8 후진 출력 상한     : DRIVE_CMD -100% → MOTOR_STATUS -30/-30 (뒤쪽 센서가 없어 후진 상한으로 자름),
+                         후진 + 조향 +40% → 뒤로 가는 바퀴만 상한, STOP 명령 → 모터 0·READY
 
 준비: firmware/Test/sil/setup_vcan.sh (vcan0), cmake --build --preset sil (ecu_sim)
 실행: python3 firmware/Test/sil/scenario.py [--out docs/results/sil] [--repeat N]
@@ -39,6 +41,7 @@ CAN_FMT = "=IB3x8s"
 ECU_STATE = {0: "INIT", 1: "NORMAL", 2: "SAFE_STOP", 3: "FAULT"}
 ESTOP_CAUSE = {0: "NONE", 1: "OBSTACLE", 2: "HEARTBEAT_TIMEOUT", 3: "STOP_REQUEST", 4: "TILT", 5: "COLLISION"}
 MODE_STOP, MODE_LANE_KEEP = 0, 2
+REVERSE_MAX_PCT = 30            # 후진 출력 상한 (firmware/Config/DriveCtrl_Cfg.h DRIVECTRL_REVERSE_MAX_PCT와 같음)
 
 # S7 진단 부하 시험 (#12)
 DIAG_LOAD_REQUESTS = 300        # 몰아 보낼 진단 요청 수
@@ -442,6 +445,33 @@ class Runner:
                    and self.motor()["left"] == 50 and self.motor()["right"] == 50)
         self.jetson.command(0, 0, MODE_STOP)
 
+    # ---------- S8 후진 출력 상한 ----------
+
+    def s8_reverse_limit(self):
+        self.scenario = "S8 후진 출력 상한"
+        self.jetson.alive = True
+        self.jetson.command(-100, 0, MODE_LANE_KEEP)
+        t = self.wait_for(lambda: self.motor()["left"] == -REVERSE_MAX_PCT
+                          and self.motor()["right"] == -REVERSE_MAX_PCT, 2.0)
+        m = self.motor()
+        self.check(f"DRIVE_CMD -100% → MOTOR_STATUS -{REVERSE_MAX_PCT}/-{REVERSE_MAX_PCT} (후진 상한)", t is not None,
+                   f"{m['left']}/{m['right']}")
+        time.sleep(0.2)
+        m = self.motor()
+        self.check("상한 아래로 더 내려가지 않음", m["left"] == -REVERSE_MAX_PCT and m["right"] == -REVERSE_MAX_PCT,
+                   f"{m['left']}/{m['right']}")
+        # 좌 = -30 + 20, 우 = -30 - 20 → -30으로 잘림
+        self.jetson.command(-REVERSE_MAX_PCT, 40, MODE_LANE_KEEP)
+        t = self.wait_for(lambda: self.motor()["left"] == -REVERSE_MAX_PCT + 20
+                          and self.motor()["right"] == -REVERSE_MAX_PCT, 2.0)
+        m = self.motor()
+        self.check("후진 + 조향 +40% → 뒤로 가는 바퀴만 상한", t is not None, f"{m['left']}/{m['right']}")
+        self.check("후진 중 비상정지 없음 (전방 2000mm)", self.estop()["active"] == 0)
+        self.jetson.command(0, 0, MODE_STOP)
+        t = self.wait_for(lambda: self.motor()["left"] == 0 and self.motor()["right"] == 0
+                          and self.ecu()["state"] == 1, 2.0)
+        self.check("STOP 명령 → 모터 0·READY", t is not None, f"{t:.0f}ms" if t else "")
+
 
 def write_report(path, rows, log_name, started, repeat):
     total = len(rows)
@@ -499,7 +529,7 @@ def main():
         for n in range(args.repeat):
             print(f"== 반복 {n + 1}/{args.repeat}")
             for step in (runner.s1_normal, runner.s2_obstacle, runner.s3_heartbeat, runner.s4_tilt, runner.s5_sensor,
-                         runner.s6_fault_log, runner.s7_diag_load):
+                         runner.s6_fault_log, runner.s7_diag_load, runner.s8_reverse_limit):
                 step()
     finally:
         proc.terminate()

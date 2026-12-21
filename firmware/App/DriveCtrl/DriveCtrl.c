@@ -6,14 +6,16 @@ static sint16 drive_leftPct;	// 현재 적용 중인 왼쪽 출력 (%)
 static sint16 drive_rightPct;	// 현재 적용 중인 오른쪽 출력 (%)
 
 
-/* -상한 ~ +상한으로 자름 */
+/* 바퀴 하나의 출력을 -후진 상한 ~ +출력 상한으로 자름
+ * 뒤쪽 장애물 센서가 없으므로 뒤로 도는 바퀴(음수)는 후진 상한(30%)까지만 허용.
+ * 잘린 값은 실제 적용 출력으로 MOTOR_STATUS에 그대로 보고됨 */
 static sint16 drive_limit(sint16 value)
 {
 	if (value > DRIVECTRL_OUTPUT_MAX_PCT) {
 		return DRIVECTRL_OUTPUT_MAX_PCT;
 	}
-	else if (value < -DRIVECTRL_OUTPUT_MAX_PCT) {
-		return -DRIVECTRL_OUTPUT_MAX_PCT;
+	else if (value < -DRIVECTRL_REVERSE_MAX_PCT) {
+		return -DRIVECTRL_REVERSE_MAX_PCT;
 	}
 	return value;
 }
@@ -32,7 +34,7 @@ static sint16 drive_ramp(sint16 current, sint16 target)
 }
 
 
-/* 명령의 속도·조향을 좌우 목표 출력으로 변환 (상한·보정 적용) */
+/* 명령의 속도·조향을 좌우 목표 출력으로 변환 (보정 후 바퀴마다 상한 적용, 조향이 섞여도 뒤로 도는 바퀴는 후진 상한) */
 static void drive_target_from_cmd(const Rte_DriveCmdType *cmd, sint16 *left, sint16 *right)
 {
 	sint16 steer = (sint16)(cmd->steeringPct / DRIVECTRL_STEER_DIV);
