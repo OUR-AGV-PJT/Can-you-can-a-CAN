@@ -1,5 +1,6 @@
-# SayPark CI: Pi 5 노드(raspberrypi5/)와 Jetson 브리지(jetson/saypark/) 단위·시나리오 시험
-# - 두 폴더나 이 파일이 바뀔 때만 실행
+# SayPark CI: Pi 5 노드(raspberrypi5/)와 Jetson 브리지(jetson/saypark/) 단위·시나리오 시험,
+#             실제 게이트웨이·펌웨어(ecu_sim)와 붙인 SayPark SIL 시험 (#123)
+# - SayPark 두 폴더, SIL에 쓰는 게이트웨이·펌웨어·DBC, 이 파일이 바뀔 때만 실행
 name: SayPark CI
 
 on:
@@ -7,11 +8,17 @@ on:
     paths:
       - 'raspberrypi5/**'
       - 'jetson/saypark/**'
+      - 'jetson/gateway_py/**'
+      - 'firmware/**'
+      - 'can/**'
       - '.github/workflows/saypark-ci.yml'
   pull_request:
     paths:
       - 'raspberrypi5/**'
       - 'jetson/saypark/**'
+      - 'jetson/gateway_py/**'
+      - 'firmware/**'
+      - 'can/**'
   workflow_dispatch:
 
 permissions:
@@ -38,3 +45,45 @@ jobs:
 
       - name: Jetson 코드 Python 3.6 문법 검사
         run: vermin -t=3.6- --no-tips --violations jetson/saypark/saypark_bridge
+
+  # Pi 5 노드 → 브리지 → 실제 CAN 게이트웨이 → vcan0 → 펌웨어 SIL(ecu_sim)
+  # P1 목표 칸 정지, P2 Pi 하트비트 단절, P3 Pi 음성 정지 (jetson/saypark/tests/sil_saypark.py)
+  sil-saypark:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 도구 설치·vcan0 준비
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build can-utils
+          sudo modprobe vcan || (sudo apt-get install -y linux-modules-extra-$(uname -r) && sudo modprobe vcan)
+          sudo ip link add dev vcan0 type vcan
+          sudo ip link set up vcan0
+
+      - name: 의존성 설치
+        run: pip install python-can cantools
+
+      - name: ecu_sim 빌드
+        working-directory: firmware
+        run: |
+          cmake --preset sil
+          cmake --build --preset sil
+
+      - name: SayPark SIL 시험
+        run: python jetson/saypark/tests/sil_saypark.py --out sil-saypark
+
+      - name: 결과 요약
+        if: always()
+        run: cat sil-saypark/*_saypark.md >> $GITHUB_STEP_SUMMARY || true
+
+      - name: 결과 보관
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sil-saypark
+          path: sil-saypark/

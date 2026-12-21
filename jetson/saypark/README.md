@@ -91,6 +91,7 @@ python3 -m pytest -q jetson/saypark/tests
 | `test_navigator.py` | 접근·도착, 가운데 정렬 조건, 다른 칸·오래된 정보·낮은 신뢰도 무시, 피할 칸 정지와 지나가기, 목표 색 우선, 시간 초과, 음성 정지·재출발·취소 |
 | `test_bridge.py` | 음성 정지 → STOP_REQUEST(OPERATOR), 도착 정지·재출발, Pi 끊김 시 목표 취소(정지 요청 없음), 음성 정지 중 끊김이면 정지 유지, 비상정지 전달, 잘못된 메시지 무시, Pi 5와 공용 파일 일치 |
 | `test_end_to_end.py` | Pi 5 노드 + 브리지: "2번 칸에 주차해" → 도착 정지 → 안내 → "다시 출발", "멈춰" → CAN, 장애물 비상정지 안내 |
+| `sil_saypark.py` | SIL(pytest 대상 아님): Pi 5 노드 → 브리지 → 실제 `CanGateway` → vcan0 → 펌웨어 `ecu_sim`. P1 목표 칸 정지(APPROACH 감속 → ARRIVED → STOP_REQUEST → ESTOP(STOP_REQUEST) → 해제), P2 Pi 하트비트 단절(약 500ms 뒤 PI_LOST, 정지 요청 없음), P3 음성 정지 지연(5회). `--virtual`은 vcan·ecu_sim 없이 가짜 ECU로 로직만 확인. 결과는 `docs/results/sil/<날짜>_saypark.md`, CI `sil-saypark` 작업 아티팩트 |
 
 - 코드는 Python 3.6 문법만 씁니다(CI에서 vermin으로 검사).
 - paho-mqtt 2.x(PC)와 실제 mosquitto로 확인했습니다. Jetson의 paho-mqtt 1.x에서는 실기 확인이 남았습니다.
