@@ -1,11 +1,12 @@
 """음성 문장 → 내비게이션 명령 (docs/SAYPARK.md 4장, WBS #103·#107·#112)
 
 처리 순서
-  1. 키워드 정지: "정지·멈춰" 등은 LLM을 거치지 않고 바로 stop으로 처리합니다(#112).
+  1. 키워드 정지: "정지·멈춰·브레이크·잠깐 서" 등은 LLM을 거치지 않고 바로 stop으로 처리합니다(#112).
   2. 규칙 해석: "3번 칸에 주차해", "빨간 칸 피해", "출발" 같은 자주 쓰는 문장은 규칙으로 바로 바꿉니다.
      Pi 5 로컬 LLM이 평균 6초 걸리므로(SAYPARK.md 8장) 지연을 줄이는 목적입니다.
   3. LLM 해석: 규칙에 맞지 않으면 Ollama(agv-qwen3)에 물어 JSON을 받습니다.
-     주소는 OLLAMA_HOST, 모델은 LLM_MODEL 설정으로 바꿉니다. 원격 LLM 서버(#128)도 주소만 바꾸면 됩니다.
+     llm.remote_host(원격 LLM 서버, #128)가 있으면 먼저 부르고, 끊기거나 느리면 Pi 5 로컬 Ollama로
+     자동 전환합니다(llm_client.FallbackLlm). 어느 쪽이 답했는지는 Command.llm_source에 남깁니다.
   4. 검사: action·칸 번호·색 이름을 protocol.check_goal로 확인하고, 맞지 않으면 unknown(재질문)입니다(#107).
 """
 import json
@@ -13,16 +14,20 @@ import logging
 import re
 import time
 
-try:
-    from urllib.request import Request, urlopen
-except ImportError:                     # pragma: no cover
-    Request = urlopen = None
-
 from . import protocol
+from .llm_client import SOURCE_LOCAL, SOURCE_REMOTE, FallbackLlm, LlmError, OllamaClient, make_llm   # noqa: F401  (OllamaClient는 다른 곳에서 씀)
 
 log = logging.getLogger("saypark.command")
 
-STOP_KEYWORDS = ("정지", "멈춰", "멈춤", "멈추", "스톱", "그만", "stop")
+STOP_KEYWORDS = ("정지", "멈춰", "멈춤", "멈추", "스톱", "그만", "stop", "브레이크")
+# "서"는 "서쪽·서비스·서울"에도 들어가므로 낱자로 찾지 않고 정지로 쓰이는 꼴만 봅니다.
+#   "잠깐 서", "잠깐 서 봐", "잠깐만 서 줘" / 문장 앞이나 띄어쓰기 뒤의 "서 봐", "서봐"
+# 뒤에 다른 글자가 바로 붙으면("잠깐 서울", "서 봐야지"는 아님) 정지로 보지 않습니다.
+_STOP_END = r"(?=$|[\s!?.,~])"
+STOP_PATTERNS = (
+    re.compile(r"잠깐(?:만)?\s*서(?:\s*(?:봐|줘)(?:요|라)?)?" + _STOP_END),
+    re.compile(r"(?:^|\s)서\s*봐(?:요|라)?" + _STOP_END),
+)
 RESUME_WORDS = ("출발", "다시 가", "다시가", "계속 가", "재개", "가자", "가 줘", "가줘")
 STATUS_WORDS = ("상태", "어디", "지금 뭐")
 AVOID_WORDS = ("피해", "피하", "말고", "빼고", "제외")
@@ -52,10 +57,13 @@ class Command(object):
     """해석 결과
 
     kind: "stop"(키워드 정지), "goal"(NAV_GOAL로 보낼 명령), "unknown"(다시 묻기)
+    source: 누가 해석했는지. "keyword"(정지 키워드), "rules"(규칙), "remote"(원격 LLM), "local"(로컬 LLM),
+            "llm_fail"(LLM 모두 실패), ""(빈 문장 등)
+    llm_fallback: 원격 LLM이 실패해서 로컬로 바꿔 부른 경우 True
     """
 
     def __init__(self, kind, action=None, slot=None, avoid=None, text="", used_llm=False,
-                 parse_ms=0.0, error=""):
+                 parse_ms=0.0, error="", source="", llm_fallback=False):
         self.kind = kind
         self.action = action
         self.slot = slot
@@ -64,12 +72,27 @@ class Command(object):
         self.used_llm = used_llm
         self.parse_ms = parse_ms
         self.error = error
+        self.source = source or ("llm" if used_llm else "")
+        self.llm_fallback = llm_fallback
+
+    @property
+    def llm_source(self):
+        """LLM이 답했으면 "remote"/"local", 아니면 """""
+        return self.source if self.source in (SOURCE_REMOTE, SOURCE_LOCAL) else ""
 
     def goal_body(self):
         return protocol.goal_body(self.action, self.slot, self.avoid, self.text)
 
     def as_dict(self):
         return {"kind": self.kind, "action": self.action, "slot": self.slot, "avoid": self.avoid}
+
+    def log_dict(self):
+        """PI_VOICE command 필드용: 해석 결과 + 해석한 쪽(원격·로컬·규칙) + 전환 여부"""
+        out = self.as_dict()
+        out.update({"source": self.source, "llm_source": self.llm_source, "llm_fallback": self.llm_fallback})
+        if self.error:
+            out["error"] = self.error
+        return out
 
     def __repr__(self):
         return "Command({})".format(self.as_dict())
@@ -102,7 +125,7 @@ def is_stop_keyword(text):
     t = normalize(text)
     if find_slot(t) is not None:
         return False
-    return any(k in t for k in STOP_KEYWORDS)
+    return any(k in t for k in STOP_KEYWORDS) or any(p.search(t) for p in STOP_PATTERNS)
 
 
 def parse_rules(text):
@@ -128,15 +151,15 @@ def parse_rules(text):
     return None
 
 
-def from_json(obj, text):
-    """LLM이 준 dict를 Command로. 형식이 틀리면 unknown"""
+def from_json(obj, text, source="llm"):
+    """LLM이 준 dict를 Command로. 형식이 틀리면 unknown. source는 답한 쪽("remote"/"local")"""
     if not isinstance(obj, dict):
-        return Command("unknown", text=text, error="JSON 객체가 아님")
+        return Command("unknown", text=text, used_llm=True, error="JSON 객체가 아님", source=source)
     action = obj.get("action")
     if action == "unknown" or action is None:
-        return Command("unknown", text=text, used_llm=True)
+        return Command("unknown", text=text, used_llm=True, source=source)
     if action == "stop":
-        return Command("stop", "stop", text=text, used_llm=True)
+        return Command("stop", "stop", text=text, used_llm=True, source=source)
     slot = obj.get("slot")
     if isinstance(slot, str) and slot.isdigit():
         slot = int(slot)
@@ -149,8 +172,8 @@ def from_json(obj, text):
     try:
         protocol.check_goal(body)
     except protocol.ProtocolError as error:
-        return Command("unknown", text=text, used_llm=True, error=str(error))
-    return Command("goal", action, slot, avoid, text, used_llm=True)
+        return Command("unknown", text=text, used_llm=True, error=str(error), source=source)
+    return Command("goal", action, slot, avoid, text, used_llm=True, source=source)
 
 
 def extract_json(reply):
@@ -162,24 +185,9 @@ def extract_json(reply):
     return json.loads(reply[start:end + 1])
 
 
-class OllamaClient(object):
-    """Ollama /api/generate 호출 (AGV/qt_controller의 LlmThread와 같은 방식)"""
-
-    def __init__(self, host="http://127.0.0.1:11434", model="agv-qwen3", timeout=15.0, num_predict=64):
-        self.host = host.rstrip("/")
-        self.model = model
-        self.timeout = timeout
-        self.num_predict = num_predict
-
-    def generate(self, prompt):
-        payload = json.dumps({"model": self.model, "prompt": prompt, "stream": False, "think": False,
-                              "options": {"temperature": 0.1, "num_predict": self.num_predict}}).encode("utf-8")
-        req = Request(self.host + "/api/generate", data=payload, headers={"Content-Type": "application/json"})
-        with urlopen(req, timeout=self.timeout) as resp:
-            return json.loads(resp.read().decode("utf-8")).get("response", "").strip()
-
-
 class CommandParser(object):
+    """llm은 FallbackLlm(원격 → 로컬) 또는 generate(prompt)만 있는 객체(OllamaClient, 시험용 가짜)"""
+
     def __init__(self, llm=None, use_llm=True):
         self.llm = llm
         self.use_llm = use_llm and llm is not None
@@ -194,15 +202,28 @@ class CommandParser(object):
         if not normalize(text):
             return Command("unknown", text=text, error="빈 문장")
         if is_stop_keyword(text):
-            return Command("stop", "stop", text=text)
+            return Command("stop", "stop", text=text, source="keyword")
         rule = parse_rules(text)
         if rule is not None:
+            rule.source = "rules"
             return rule
         if not self.use_llm:
-            return Command("unknown", text=text, error="규칙에 맞지 않음 (LLM 꺼짐)")
+            return Command("unknown", text=text, error="규칙에 맞지 않음 (LLM 꺼짐)", source="rules")
+        prompt = LLM_PROMPT.format(text=text)
         try:
-            reply = self.llm.generate(LLM_PROMPT.format(text=text))
-            return from_json(extract_json(reply), text)
-        except Exception as error:      # 연결 실패·시간 초과·JSON 오류 모두 재질문
+            if hasattr(self.llm, "generate_ex"):
+                reply, source = self.llm.generate_ex(prompt)
+            else:
+                reply, source = self.llm.generate(prompt), SOURCE_LOCAL
+        except Exception as error:      # 원격·로컬 모두 연결 실패·시간 초과면 재질문
             log.warning("LLM 해석 실패: %s", error)
-            return Command("unknown", text=text, used_llm=True, error="LLM 실패: {}".format(error))
+            return Command("unknown", text=text, used_llm=True, error="LLM 실패: {}".format(error),
+                           source="llm_fail", llm_fallback=getattr(self.llm, "last_fallback", False))
+        fallback = getattr(self.llm, "last_fallback", False)
+        try:
+            cmd = from_json(extract_json(reply), text, source)
+        except ValueError as error:     # JSON이 아니거나 깨짐 → 재질문 (서버 장애가 아니므로 전환 안 함)
+            log.warning("LLM 답 해석 실패(%s): %r", source, reply)
+            cmd = Command("unknown", text=text, used_llm=True, error="LLM 실패: {}".format(error), source=source)
+        cmd.llm_fallback = fallback
+        return cmd

@@ -29,8 +29,26 @@ flowchart LR
 ```
 
 - Pi 5는 **모터 명령을 보내지 않습니다**. 목표(`NAV_GOAL`)와 정지 요청(`PI_STOP`)만 보내고, Jetson이 기존 CAN `STOP_REQUEST`(0x110, OPERATOR)로 STM32에 전달합니다.
-- "정지·멈춰"는 LLM을 거치지 않고 바로 `PI_STOP`을 보냅니다. STT 때문에 말이 끝난 뒤 1~2초가 걸리므로 **비상정지(STM32 단독, 약 61ms)를 대신하지 않습니다**.
+- "정지·멈춰·브레이크·잠깐 서"는 LLM을 거치지 않고 바로 `PI_STOP`을 보냅니다. STT 때문에 말이 끝난 뒤 1~2초가 걸리므로 **비상정지(STM32 단독, 약 61ms)를 대신하지 않습니다**.
 - 자주 쓰는 명령("3번 칸에 주차해", "빨간 칸 피해", "출발", "상태")은 규칙으로 바로 바꿉니다. Pi 5 로컬 LLM이 평균 6초 걸리기 때문입니다(SAYPARK.md 8장). 규칙에 맞지 않을 때만 LLM을 부릅니다.
+
+### 1.1 원격 LLM 서버와 자동 전환 (#128)
+
+```mermaid
+flowchart LR
+    T["규칙에 안 맞는 문장"] --> R{"원격 LLM 서버<br>(llm.remote_host)"}
+    R -- "3초 안에 답" --> OK["해석 (llm_source = remote)"]
+    R -- "연결 실패 · 시간 초과 · HTTP 오류" --> L["Pi 5 로컬 Ollama<br>(llm.host)"]
+    L --> OK2["해석 (llm_source = local)"]
+```
+
+- `llm.remote_host`(같은 네트워크 GPU PC의 Ollama 등)를 넣으면 원격을 먼저 부릅니다. 비워 두면(`null`) 지금처럼 로컬만 씁니다.
+- 원격이 `llm.remote_timeout_s`(기본 3초) 안에 답하지 않거나 연결이 안 되면 같은 문장을 바로 로컬 Ollama로 다시 보냅니다.
+- 원격이 `llm.remote_fail_threshold`번(기본 2번) 연속 실패하면 `llm.remote_cooldown_s`(기본 30초) 동안 원격을 건너뛰고 처음부터 로컬만 부릅니다(회로 차단). 끊긴 서버를 매번 3초씩 기다리지 않기 위해서입니다. 시간이 지나면 원격을 한 번 다시 시도하고, 성공하면 원래대로 돌아옵니다.
+- 모델이 JSON이 아닌 답을 준 경우는 서버 장애가 아니므로 전환하지 않고 재질문합니다.
+- "정지·멈춰·브레이크·잠깐 서" 키워드와 규칙 해석은 LLM을 거치지 않으므로 원격 장애와 관계없습니다.
+- 어느 쪽이 해석했는지는 `saypark/pi/voice`의 `command.source`(keyword·rules·remote·local·llm_fail), `command.llm_source`(remote·local), `command.llm_fallback`(원격 실패 후 로컬로 바꿨는지)에 남습니다.
+- 호출 로직은 `saypark_pi/llm_client.py` 하나에 있습니다. Qt 제어기(`AGV/qt_controller`)에는 적용하지 않았습니다. Qt 제어기에도 같은 전환을 넣을지는 담당자 확인이 필요합니다.
 
 ## 2. 메시지 (MQTT 토픽)
 
@@ -40,7 +58,7 @@ flowchart LR
 | `saypark/nav/goal` | Pi → Jetson | 이벤트 | `{"action": "park", "slot": 3, "avoid": ["red"], "text": "..."}` |
 | `saypark/slot/status` | Pi → Jetson | 100ms | `{"detected": true, "slot": 2, "color": "blue", "offset": -0.1, "near": 0.72, "confidence": 0.9}` |
 | `saypark/pi/heartbeat` | Pi → Jetson | 100ms | `{"stt": "ok", "vision": "ok", "tts": "ok"}` |
-| `saypark/pi/voice` | Pi → Jetson | 이벤트 | `{"text": "...", "result": "OK", "stt_ms": 1200, "parse_ms": 0.3, "used_llm": false}` |
+| `saypark/pi/voice` | Pi → Jetson | 이벤트 | `{"text": "...", "result": "OK", "stt_ms": 1200, "parse_ms": 0.3, "used_llm": false, "command": {"action": "park", "slot": 3, "source": "rules", "llm_source": "", "llm_fallback": false, ...}}` |
 | `saypark/nav/status` | Jetson → Pi | 100ms | `{"state": "ARRIVED", "goal_slot": 3, "estop": false, "estop_cause": "NONE", "pi_link": true}` |
 
 - 모든 메시지에 `v`(형식 버전), `src`, `seq`(토픽별 순번), `ts`(보낸 시각)가 붙습니다.
@@ -63,7 +81,9 @@ cp config.example.json config.json      # 브로커 주소(Jetson Wi-Fi IP), 장
 | 마이크 | `audio.mic_device` (I2S 마이크 ALSA 이름) | `arecord -l`, `arecord -D <장치> -f S16_LE -r 16000 -d 3 t.wav` |
 | 스피커 | `audio.speaker_device` (USB 스피커) | `aplay -l`, `espeak-ng -v ko "안녕하세요" --stdout \| aplay -D <장치>` |
 | STT | `stt.binary`, `stt.model` (whisper.cpp 빌드·모델 경로) | `whisper-cli -m <모델> -l ko -f t.wav` |
-| LLM | `llm.host`, `llm.model` (Ollama, agv-qwen3) | `curl http://127.0.0.1:11434/api/tags` |
+| LLM | `llm.host`, `llm.model` (Ollama, agv-qwen3), `llm.timeout_s`(15), `llm.num_predict`(64) | `curl http://127.0.0.1:11434/api/tags` |
+| 원격 LLM (#128) | `llm.remote_host`(기본 `null` = 원격 안 씀, 환경변수 `LLM_REMOTE_HOST`), `llm.remote_model`(`null`이면 `llm.model`과 같음) | `curl http://<GPU PC>:11434/api/tags` |
+| 원격 전환 | `llm.remote_timeout_s`(3초), `llm.remote_fail_threshold`(2번), `llm.remote_cooldown_s`(30초) | `python3 -m saypark_pi -v parse "셋째 자리에 넣어 줘"` → `llm_source` 확인 |
 | 버튼 | `ptt.gpio_pin` (BCM 번호, 없으면 `null` → Enter 키) | |
 | 칸 색 | `vision.slot_colors` (칸 번호 → 색), `vision.hsv_ranges` | `python3 -m saypark_pi detect --camera` |
 
@@ -124,7 +144,10 @@ python3 -m pytest -q tests
 
 | 시험 | 내용 |
 |---|---|
-| `test_command.py` | 키워드 정지(LLM 호출 안 함), 칸 번호(숫자·한글), 피할 색, 출발·상태, 범위 밖 칸, LLM 답 검사·실패 |
+| `test_command.py` | 키워드 정지(LLM 호출 안 함, "브레이크·잠깐 서·서 봐" 포함, "서쪽·서비스·서울" 오탐 없음), 칸 번호(숫자·한글), 피할 색, 출발·상태, 범위 밖 칸, LLM 답 검사·실패 |
+| `test_llm_client.py` | 가짜 Ollama 서버 두 개(원격·로컬)로 원격 정상·끊김·느림(시간 초과)·HTTP 오류 → 로컬 자동 전환, 회로 차단·복구, 둘 다 끊김 시 재질문, voice 로그의 `llm_source`, 설정값 |
+| `test_parallel.py` | 실제 스레드로 STT 0.5초 + LLM 1초를 일부러 느리게(대기·CPU 사용 두 경우) 처리하는 동안 SLOT_STATUS·하트비트가 100ms 주기로 계속 나가는지 (개수 80% 이상, 최대 간격 250ms 이하, seq 빠짐 없음) (#122) |
+| `test_evaluate.py` | 평가 세트 형식(30문장 이상, 정답이 프로토콜에 맞음), 규칙 기준선, 가짜 서버로 LLM 평가 지표 계산, Modelfile 설정 (#103) |
 | `test_protocol.py` | 인코딩·디코딩, 잘못된 목표·메시지 거부, 순번, LocalLink 전달·오류 격리 |
 | `test_vision.py` | 색별 칸 번호, 좌우 위치·가까움, 가장 큰 칸 선택, 잡음 무시, 관심 영역 |
 | `test_app.py` | 명령별 송신 순서, 안내 문장, NAV_STATUS 변화 안내, Jetson 끊김 감지 |
@@ -136,6 +159,8 @@ python3 -m pytest -q tests
 
 - #111: I2S 마이크 모델·dtoverlay, USB 스피커 장치 이름 확정 후 3장 표 갱신
 - #100: STT 엔진 비교(whisper.cpp tiny·base, Vosk) 후 기본값 확정
-- #103: agv-qwen3 Modelfile을 내비게이션 형식으로 확장하고 Pi 5에서 재평가 (지금은 프롬프트로 형식을 지정)
+- #103: Modelfile·평가 세트·평가 스크립트는 [llm/](llm/README.md)에 있고 규칙 기준선(완전 일치 74%, 처음 보는 표현 50%, 정지 키워드 보강 뒤)을 냈습니다. Pi 5에서 LLM 재평가는 실기 필요
+- #128: 원격 LLM 서버 후보(GPU PC) 정하고 실제 서버로 말 끝 → 안내 5초 이내, 서버를 끊었을 때 로컬 전환을 실기 확인
+- #122: Pi 5 실기에서 카메라·whisper.cpp·Ollama를 함께 돌리며 SLOT_STATUS 주기 측정 (PC 시험은 `test_parallel.py`)
 - #104·#113: 칸 규격과 HSV 기준값 확정
 - #121: Pi 5 전원 방식 결정

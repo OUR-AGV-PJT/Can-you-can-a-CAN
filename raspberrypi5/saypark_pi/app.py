@@ -107,8 +107,9 @@ class SayParkNode(object):
             self.speaker.say("명령을 이해하지 못했습니다. 다시 말씀해 주세요.")
             result = protocol.VOICE_LLM_FAIL if cmd.error.startswith("LLM") else protocol.VOICE_UNKNOWN
         self.link.publish(protocol.TOPIC_PI_VOICE, protocol.voice_body(
-            text, result, stt_ms, cmd.parse_ms, cmd.used_llm, cmd.as_dict()))
-        log.info("음성 '%s' → %s (%s, %.0fms)", text, cmd, result, cmd.parse_ms)
+            text, result, stt_ms, cmd.parse_ms, cmd.used_llm, cmd.log_dict()))
+        log.info("음성 '%s' → %s (%s, %s%s, %.0fms)", text, cmd, result, cmd.source or "-",
+                 " 원격 실패→로컬" if cmd.llm_fallback else "", cmd.parse_ms)
         return cmd
 
     def status_sentence(self):
