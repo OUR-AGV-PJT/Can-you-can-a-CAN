@@ -10,6 +10,8 @@
   S4 기울기 이상        : 롤 40도 주입 → FAULT(기울기), 모터 0 → 수평 복귀 + 진단 도구로 삭제 → READY
   S5 센서 응답 없음     : IMU 응답 없음 주입 → FAULT, 진단 도구로 C1002 조회 → 복구 + 삭제 → READY
   S6 고장 기록 txt      : 진단 도구 log(0xBA)로 S3~S5 고장 기록을 txt에 저장, 위치·원인·측정값 확인, ecu_sim 직접 기록과 비교
+  S7 진단 부하 (#12)    : 주행 중 진단 요청 300회를 2ms 간격으로 몰아 보냄 → 응답 300/300, 한 주기 64바이트 상한으로
+                         나눠 처리, ESTOP_STATUS(10ms)·ECU_STATUS(100ms) 주기 유지, Os overrun 증가 없음(무부하 구간과 비교)
 
 준비: firmware/Test/sil/setup_vcan.sh (vcan0), cmake --build --preset sil (ecu_sim)
 실행: python3 firmware/Test/sil/scenario.py [--out docs/results/sil] [--repeat N]
@@ -17,7 +19,9 @@
 """
 import argparse
 import datetime
+import math
 import os
+import select
 import socket
 import struct
 import re
@@ -35,6 +39,18 @@ CAN_FMT = "=IB3x8s"
 ECU_STATE = {0: "INIT", 1: "NORMAL", 2: "SAFE_STOP", 3: "FAULT"}
 ESTOP_CAUSE = {0: "NONE", 1: "OBSTACLE", 2: "HEARTBEAT_TIMEOUT", 3: "STOP_REQUEST", 4: "TILT", 5: "COLLISION"}
 MODE_STOP, MODE_LANE_KEEP = 0, 2
+
+# S7 진단 부하 시험 (#12)
+DIAG_LOAD_REQUESTS = 300        # 몰아 보낼 진단 요청 수
+DIAG_LOAD_GAP_S = 0.002         # 요청 사이 간격 (Dcm 처리 속도 640B/s보다 훨씬 빠르게 보내 수신 버퍼를 쌓음)
+DIAG_IDLE_S = 3.0               # 비교용 무부하 구간 길이 (부하 구간과 비슷하게)
+DCM_RX_READ_MAX = 64            # 100ms 태스크 한 번에 처리하는 최대 수신 바이트 (firmware/Config/Dcm_Cfg.h와 같음)
+DCM_PERIOD_S = 0.1              # Dcm_MainFunction 주기 (Os 100ms 태스크)
+ESTOP_PERIOD_MS = 10.0          # ESTOP_STATUS 0x010 송신 주기 = 10ms 태스크 주기 (Com_Cfg.h)
+ECU_PERIOD_MS = 100.0           # ECU_STATUS 0x300 송신 주기 (Com_Cfg.h)
+PERIOD_MEAN_TOL = 0.05          # 평균 주기 허용 오차 (5%, 10ms 태스크가 밀리면 평균이 늘어남)
+PERIOD_MAX_MS = 50.0            # ESTOP_STATUS 최대 간격 (PC 수신 지터 포함, 하트비트 타임아웃 200ms의 1/4)
+OVERRUN_RE = re.compile(r"overrun=(\d+)\n")   # ecu_sim 1초 상태 줄의 Os 주기 넘김 횟수
 
 
 def s8(b):
@@ -144,9 +160,10 @@ class Jetson:
 class Runner:
     """시나리오 실행과 판정 기록"""
 
-    def __init__(self, bus, jetson, sim_input, uart, sim_fault_log="", pc_fault_log=""):
+    def __init__(self, bus, jetson, sim_input, uart, sim_fault_log="", pc_fault_log="", sim_stdout=""):
         self.bus, self.jetson, self.sim_input, self.uart = bus, jetson, sim_input, uart
         self.sim_fault_log, self.pc_fault_log = sim_fault_log, pc_fault_log   # 고장 기록 txt (ecu_sim 직접, PC 도구)
+        self.sim_stdout = sim_stdout    # ecu_sim 표준 출력 파일 (1초마다 overrun 값 출력)
         self.rows = []      # (시나리오, 판정 항목, 결과, 측정값)
         self.scenario = ""
         self.inject({})
@@ -312,6 +329,119 @@ class Runner:
         t = self.wait_for(lambda: self.ecu()["state"] == 1, 1.0)
         self.check("READY 복귀", t is not None)
 
+    # ---------- S7 진단 부하 (#12) ----------
+
+    def sim_overrun(self, timeout=2.5):
+        """이 호출 뒤에 ecu_sim이 새로 출력한 overrun 값 (1초 주기 출력, 시간 초과면 None)"""
+        def values():
+            try:
+                with open(self.sim_stdout, encoding="utf-8", errors="replace") as f:
+                    return [int(m.group(1)) for m in OVERRUN_RE.finditer(f.read())]
+            except OSError:
+                return []
+        n0 = len(values())
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < timeout:
+            v = values()
+            if len(v) > n0:
+                return v[-1]
+            time.sleep(0.05)
+        return None
+
+    def period_stats(self, key, t0, t1):
+        """t0~t1 사이에 받은 key 프레임의 개수, 평균 간격(ms), 최대 간격(ms) (2개 미만이면 None)"""
+        with self.bus.lock:
+            ts = [t for t, k, _ in self.bus.events if k == key and t0 <= t <= t1]
+        if len(ts) < 2:
+            return None
+        gaps = [(b - a) * 1000.0 for a, b in zip(ts, ts[1:])]
+        return {"count": len(ts), "mean": (ts[-1] - ts[0]) * 1000.0 / (len(ts) - 1), "max": max(gaps)}
+
+    def diag_flood(self, count, gap_s):
+        """진단 요청을 응답을 기다리지 않고 gap_s 간격으로 count개 보내고 응답을 모음
+        → (보낸 (순번, SID) 목록, 받은 (시각, 순번, 데이터) 목록, 보낸 바이트 수)"""
+        # reqs[i] : 번갈아 보낼 요청 (TesterPresent 7바이트 프레임, 고장코드 목록 8바이트 프레임)
+        reqs = (bytes([0x3E, 0x00]), bytes([0x19, 0x02, 0xFF]))
+        sent, got, nbytes = [], [], 0
+        client = agv_diag.DiagClient(self.uart, 1.0)
+
+        def pump(wait):
+            ready, _, _ = select.select([client.fd], [], [], wait)
+            if ready:
+                now = time.monotonic()
+                for seq, payload in client.parser.feed(os.read(client.fd, 4096)):
+                    got.append((now, seq, payload))
+        try:
+            for i in range(count):
+                req = reqs[i % len(reqs)]
+                frame = agv_diag.build_frame(i & 0xFF, req)   # 이웃한 요청은 순번이 달라 재전송으로 보지 않음
+                os.write(client.fd, frame)
+                sent.append((i & 0xFF, req[0]))
+                nbytes += len(frame)
+                pump(gap_s)
+            # 상한대로 처리하면 걸릴 시간의 2배 + 2초까지 남은 응답을 기다림
+            deadline = time.monotonic() + 2.0 * math.ceil(nbytes / DCM_RX_READ_MAX) * DCM_PERIOD_S + 2.0
+            while len(got) < count and time.monotonic() < deadline:
+                pump(0.05)
+        finally:
+            client.close()
+        return sent, got, nbytes
+
+    def s7_diag_load(self):
+        self.scenario = "S7 진단 부하 중 10ms 주기 (#12)"
+        self.check("주행 시작 (모터 50/50)", self.drive_normal() is not None)
+
+        # 비교용: 진단 요청 없는 구간의 주기·overrun
+        o0 = self.sim_overrun()
+        t0 = time.monotonic()
+        time.sleep(DIAG_IDLE_S)
+        t1 = time.monotonic()
+        o1 = self.sim_overrun()
+        idle = self.period_stats("estop", t0, t1)
+
+        # 진단 요청을 몰아 보내는 구간
+        t2 = time.monotonic()
+        sent, got, nbytes = self.diag_flood(DIAG_LOAD_REQUESTS, DIAG_LOAD_GAP_S)
+        t3 = time.monotonic()
+        o2 = self.sim_overrun()
+        load = self.period_stats("estop", t2, t3)
+        ecu = self.period_stats("ecu", t2, t3)
+
+        ok = (len(got) == len(sent) and [s for s, _ in sent] == [g[1] for g in got]
+              and all(g[2][:1] == bytes([(sid + 0x40) & 0xFF]) for (_, sid), g in zip(sent, got)))
+        self.check(f"진단 요청 {len(sent)}회 연속 → 모두 응답 (순번·서비스 일치)", ok,
+                   f"응답 {len(got)}/{len(sent)}, 요청 {nbytes}B")
+
+        # 한 주기 64바이트만 처리하면 nbytes를 최소 (주기 수 - 1) x 100ms에 걸쳐 나눠 처리함
+        drain = (got[-1][0] - t2) if got else 0.0
+        min_drain = (math.ceil(nbytes / DCM_RX_READ_MAX) - 1) * DCM_PERIOD_S * 0.9
+        self.check(f"한 주기 {DCM_RX_READ_MAX}바이트 상한으로 나눠 처리", bool(got) and drain >= min_drain,
+                   f"{drain:.2f}s (상한 기준 최소 {min_drain:.2f}s)")
+
+        txt = lambda st: f"{st['mean']:.2f}ms/최대 {st['max']:.1f}ms" if st else "없음"  # noqa: E731
+        self.check(f"ESTOP_STATUS(10ms 태스크) 평균 주기 {ESTOP_PERIOD_MS:.0f}ms ±{PERIOD_MEAN_TOL:.0%}",
+                   load is not None and abs(load["mean"] - ESTOP_PERIOD_MS) <= ESTOP_PERIOD_MS * PERIOD_MEAN_TOL,
+                   f"부하 {txt(load)} ({load['count'] if load else 0}개), 무부하 {txt(idle)}")
+        self.check(f"ESTOP_STATUS 최대 간격 {PERIOD_MAX_MS:.0f}ms 이하",
+                   load is not None and load["max"] <= PERIOD_MAX_MS, f"{load['max']:.1f}ms" if load else "")
+        self.check(f"ECU_STATUS 평균 주기 {ECU_PERIOD_MS:.0f}ms ±{PERIOD_MEAN_TOL:.0%}",
+                   ecu is not None and abs(ecu["mean"] - ECU_PERIOD_MS) <= ECU_PERIOD_MS * PERIOD_MEAN_TOL,
+                   f"{ecu['mean']:.1f}ms ({ecu['count']}개)" if ecu else "")
+
+        # 호스트 VM 일정 때문에 생기는 넘김은 무부하 구간에도 같이 생기므로, 부하 구간이 더 많지 않은지 비교
+        if None in (o0, o1, o2):
+            self.check("Os overrun 증가 없음 (무부하 구간 이하)", False, "ecu_sim 출력에서 overrun 값을 못 읽음")
+        else:
+            self.check("Os overrun 증가 없음 (무부하 구간 이하)", (o2 - o1) <= (o1 - o0),
+                       f"부하 +{o2 - o1}회, 무부하 +{o1 - o0}회 (누적 {o2})")
+
+        with self.bus.lock:
+            estops = [v for t, k, v in self.bus.events if k == "estop" and t2 <= t <= t3]
+        self.check("부하 중 하트비트 처리 유지 (비상정지 없음·모터 50/50)",
+                   bool(estops) and all(v["active"] == 0 for v in estops)
+                   and self.motor()["left"] == 50 and self.motor()["right"] == 50)
+        self.jetson.command(0, 0, MODE_STOP)
+
 
 def write_report(path, rows, log_name, started, repeat):
     total = len(rows)
@@ -358,17 +488,18 @@ def main():
 
     bus = Bus(args.ifname, os.path.join(args.out, log_name))
     jetson = Jetson(bus)
-    runner = Runner(bus, jetson, sim_input, uart, sim_fault_log, pc_fault_log)
+    sim_stdout = os.path.join(work, "ecu_sim.log")
+    runner = Runner(bus, jetson, sim_input, uart, sim_fault_log, pc_fault_log, sim_stdout)
     env = dict(os.environ, ECU_CAN_IF=args.ifname, ECU_SIM_INPUT=sim_input, ECU_SIM_UART=uart,
                ECU_FAULT_LOG=sim_fault_log)
-    sim_log = open(os.path.join(work, "ecu_sim.log"), "w")
+    sim_log = open(sim_stdout, "w")
     proc = subprocess.Popen([ecu_sim], env=env, stdout=sim_log, stderr=subprocess.STDOUT)
 
     try:
         for n in range(args.repeat):
             print(f"== 반복 {n + 1}/{args.repeat}")
             for step in (runner.s1_normal, runner.s2_obstacle, runner.s3_heartbeat, runner.s4_tilt, runner.s5_sensor,
-                         runner.s6_fault_log):
+                         runner.s6_fault_log, runner.s7_diag_load):
                 step()
     finally:
         proc.terminate()
