@@ -1,6 +1,7 @@
 import pytest
 
-from saypark_pi.command import CommandParser, extract_json, find_colors, find_slot, from_json, is_stop_keyword
+from saypark_pi.command import (CommandParser, extract_json, find_colors, find_slot, from_json, is_stop_keyword,
+                                split_colors)
 
 
 class FakeLlm(object):
@@ -31,6 +32,55 @@ def test_park_rule(text, slot):
     cmd = CommandParser(None).parse(text)
     assert (cmd.kind, cmd.action, cmd.slot) == ("goal", "park", slot)
     assert not cmd.used_llm
+
+
+@pytest.mark.parametrize("text, color", [
+    ("주황색 칸에 주차해", "orange"), ("오렌지 칸으로 가", "orange"), ("주황 칸에 세워 줘", "orange"),
+    ("빨간 칸에 주차해", "red"), ("노란색 자리에 대 줘", "yellow"), ("초록 구역으로 들어가", "green"),
+    ("파란색 칸에 넣어 줘", "blue"), ("황색 칸에 주차해", "yellow"),
+])
+def test_color_park_rule(text, color):
+    cmd = CommandParser(None).parse(text)
+    assert (cmd.kind, cmd.action, cmd.color, cmd.slot, cmd.avoid) == ("goal", "park", color, None, [])
+    body = cmd.goal_body()
+    assert body["color"] == color and body["slot"] is None
+
+
+def test_orange_is_not_yellow():
+    # "주황색" 안의 "황색"(노랑)을 노란색으로 잡지 않음
+    assert find_colors("주황색 칸") == ["orange"]
+    assert CommandParser(None).parse("주황색 칸은 피해").avoid == ["orange"]
+
+
+@pytest.mark.parametrize("text, color, avoid", [
+    ("빨간 칸은 피해서 주황 칸에 주차해", "orange", ["red"]),
+    ("주황 칸에 주차하고 빨간 칸은 피해", "orange", ["red"]),
+    ("주차는 주황 칸, 파란 칸은 피해서", "orange", ["blue"]),
+])
+def test_color_park_with_avoid(text, color, avoid):
+    cmd = CommandParser(None).parse(text)
+    assert (cmd.action, cmd.color, cmd.avoid) == ("park", color, avoid)
+
+
+def test_color_goal_wins_over_slot_number():
+    cmd = CommandParser(None).parse("3번 주황 칸에 주차해")
+    assert (cmd.action, cmd.color, cmd.slot) == ("park", "orange", None)
+
+
+def test_two_target_colors_is_unknown():
+    assert CommandParser(None).parse("빨간 칸에 주차해 아니 노란 칸에 주차해").kind == "unknown"
+
+
+def test_split_colors():
+    assert split_colors("노란 칸이랑 초록 칸은 빼고 가") == ([], ["yellow", "green"])
+    assert split_colors("주황 칸") == ([], [])
+
+
+def test_llm_color_goal():
+    cmd = CommandParser(FakeLlm('{"action": "park", "color": "orange", "slot": 4, "avoid": []}')).parse("저 귤색 데 대 봐")
+    assert (cmd.kind, cmd.action, cmd.color, cmd.slot) == ("goal", "park", "orange", None)
+    assert CommandParser(FakeLlm('{"action": "park", "color": "purple"}')).parse("보라").kind == "unknown"
+    assert CommandParser(FakeLlm('{"action": "park", "color": "red", "avoid": ["red"]}')).parse("음").kind == "unknown"
 
 
 def test_park_with_avoid():
@@ -106,3 +156,24 @@ def test_seo_words_are_not_stop(text):
 def test_seo_with_slot_is_park():
     # 칸 번호가 있으면 정지가 아니라 주차
     assert CommandParser(None).parse("잠깐 서 봐, 3번 칸").action == "park"
+
+
+@pytest.mark.parametrize("text", ["start", "Start!", "resume", "restart", "continue please"])
+def test_english_resume_words(text):
+    assert CommandParser(None).parse(text).action == "resume"
+
+
+@pytest.mark.parametrize("text", ["started", "go", "google", "starting point 알려 줘"])
+def test_english_resume_no_false_hits(text):
+    cmd = CommandParser(None).parse(text)
+    assert cmd.kind == "unknown" or cmd.action != "resume"
+
+
+def test_stop_and_start_together_is_stop():
+    assert CommandParser(None).parse("stop, then start").kind == "stop"
+
+
+def test_skip_color_with_slot_number_is_not_color_target():
+    # "빨강은 건너뛰고 6번에 세워": "세워"는 6번의 말. 빨간 칸을 목표로 잡으면 안 됨
+    cmd = CommandParser(None).parse("빨강은 건너뛰고 6번에 세워")
+    assert (cmd.action, cmd.color, cmd.slot) == ("park", None, 6)

@@ -1,13 +1,17 @@
-"""Pi 카메라 색 칸 인식 (docs/SAYPARK.md 4장, WBS #118·#122)
+"""Pi 카메라 색 칸 인식 (docs/SAYPARK.md 3.1·4장, WBS #118·#122)
 
-바닥의 색 칸(빨강·파랑·초록·노랑)을 OpenCV HSV 색 분할로 찾고, 가장 큰 칸 하나를 SLOT_STATUS로 보냅니다.
+Pi 카메라는 차량 **뒤**에 달려 뒤쪽 바닥을 봅니다. 바닥의 색 칸(빨강·주황·노랑·초록·파랑 5색)을
+OpenCV HSV 색 분할로 찾고 칸 하나를 SLOT_STATUS로 보냅니다. 목표 색(prefer)이 화면에 있으면 그 색을,
+없으면 가장 큰 칸을 보냅니다. near·offset의 뜻은 protocol.slot_body 설명을 따릅니다
+(near 1 = 화면 맨 아래 = 뒤 범퍼 바로 뒤, offset은 화면 기준).
 
-칸 번호
-  칸 규격(#104)이 정해지기 전까지는 "칸마다 색이 하나"라고 가정하고, 설정의 slot_colors로
-  색 → 칸 번호를 정합니다(예: 1=red, 2=blue, 3=green, 4=yellow). 번호 표식을 쓰기로 하면
-  SlotDetector.slot_for()만 바꾸면 됩니다.
+칸 구분
+  칸은 색으로만 구분합니다(2026-12-21 결정). Jetson은 색으로 목표 칸을 찾습니다.
+  하위 호환으로 설정의 slot_colors(칸 번호 → 색)로 SLOT_STATUS.slot 번호도 채웁니다
+  (기본 1=red, 2=blue, 3=green, 4=yellow, 5=orange: 예전 4색 번호를 그대로 두고 주황을 5번으로 추가).
 
 HSV 기준값은 조명 3종 × 거리 3단계 촬영(#113) 뒤 config.json의 hsv_ranges로 조정합니다.
+빨강·주황·노랑은 색상(H)이 붙어 있어 기본 범위 사이에 빈 칸을 두었습니다(아래 DEFAULT_HSV).
 """
 import logging
 
@@ -20,14 +24,17 @@ except ImportError:                     # pragma: no cover - PC 시험 환경에
     cv2 = None
     np = None
 
-# OpenCV HSV: H 0~179, S·V 0~255. 빨강은 색상환 양 끝이라 범위가 둘입니다.
+# OpenCV HSV: H 0~179(도/2), S·V 0~255. 빨강은 색상환 양 끝이라 범위가 둘입니다.
+# H 범위가 겹치지 않게 경계마다 1~2칸씩 비워 둡니다: 빨강 ~6 | 주황 8~18 | 노랑 21~34 | 초록 40~85 | 파랑 95~128
+#   예) 주황 RGB(255,140,0) H≈16, 빨강 RGB(220,40,40) H=0, 노랑 RGB(230,220,40) H≈28
 DEFAULT_HSV = {
-    "red": [[[0, 120, 80], [8, 255, 255]], [[170, 120, 80], [179, 255, 255]]],
-    "yellow": [[[20, 120, 100], [34, 255, 255]]],
+    "red": [[[0, 120, 80], [6, 255, 255]], [[170, 120, 80], [179, 255, 255]]],
+    "orange": [[[8, 120, 100], [18, 255, 255]]],
+    "yellow": [[[21, 120, 100], [34, 255, 255]]],
     "green": [[[40, 80, 60], [85, 255, 255]]],
     "blue": [[[95, 120, 60], [128, 255, 255]]],
 }
-DEFAULT_SLOT_COLORS = {"1": "red", "2": "blue", "3": "green", "4": "yellow"}
+DEFAULT_SLOT_COLORS = {"1": "red", "2": "blue", "3": "green", "4": "yellow", "5": "orange"}
 
 
 class SlotObservation(object):
@@ -81,7 +88,8 @@ class SlotDetector(object):
         total = cv2.morphologyEx(total, cv2.MORPH_OPEN, self._kernel)
         return cv2.morphologyEx(total, cv2.MORPH_CLOSE, self._kernel)
 
-    def detect(self, frame):
+    def detect(self, frame, prefer=None):
+        """prefer: 목표 색. 그 색 칸이 화면에 있으면 다른 색이 더 커도 목표 색 칸을 보냅니다."""
         h, w = frame.shape[:2]
         top = int(h * self.roi_top)
         img = frame[top:, :]
@@ -95,11 +103,13 @@ class SlotDetector(object):
                 area = cv2.contourArea(cnt)
                 if area < self.min_area_ratio * w * h:
                     continue
-                if best is None or area > best[0]:
-                    best = (area, color, cv2.boundingRect(cnt))
+                # 목표 색이면 우선, 같은 우선순위끼리는 큰 것
+                rank = (color == prefer, area)
+                if best is None or rank > best[3]:
+                    best = (area, color, cv2.boundingRect(cnt), rank)
         if best is None:
             return SlotObservation(False)
-        area, color, (x, y, bw, bh) = best
+        area, color, (x, y, bw, bh), _ = best
         cx = x + bw / 2.0
         bottom = top + y + bh
         offset = max(-1.0, min(1.0, (cx - w / 2.0) / (w / 2.0)))

@@ -42,21 +42,28 @@ NAV_STATUS_TIMEOUT_S = 1.0   # Pi 5가 Jetson 연결 끊김으로 판단하는 �
 
 # ---------------------------------------------------------------- 명령 값
 ACTIONS = ("park", "go", "avoid", "stop", "resume", "status")
-COLORS = ("red", "blue", "green", "yellow")
+# 칸 색 5종 (2026-12-21 결정: 칸은 색으로만 구분)
+COLORS = ("red", "orange", "yellow", "green", "blue")
 SLOT_MIN = 1
 SLOT_MAX = 9
 
 # Jetson 내비게이션 상태 (NAV_STATUS.state)
+# 후진 주차 흐름 (Pi 카메라는 차량 뒤에 달려 뒤쪽 바닥을 봄, docs/SAYPARK.md 3.1)
+#   SEARCH ─(뒤 카메라에 목표 칸)→ FOUND(정지·잠깐 대기) → REVERSING(똑바로 천천히 후진)
+#          ─(목표 칸이 계속 보이다가 안 보임)→ PARKED
+#   FOUND·REVERSING 중 보호 장치에 걸리면 PARK_FAILED (정지)
 NAV_IDLE = "IDLE"              # 목표 없음, 선 따라가기 기본 주행
-NAV_MOVING = "MOVING"          # 목표 칸을 찾으며 주행
-NAV_APPROACH = "APPROACH"      # 목표 칸이 보여 감속 중
-NAV_ARRIVED = "ARRIVED"        # 목표 칸에 정지
-NAV_AVOID_STOP = "AVOID_STOP"  # 피할 칸 앞에서 정지 (범위 축소안, #115)
+NAV_SEARCH = "SEARCH"          # 목표 칸을 찾으며 선 따라 전진
+NAV_FOUND = "FOUND"            # 뒤 카메라에 목표 칸이 보여 정지, 후진 전 대기
+NAV_REVERSING = "REVERSING"    # 조향 없이 낮은 출력으로 후진 중
+NAV_PARKED = "PARKED"          # 후진 중 보이던 칸이 차체 밑으로 들어가 안 보임 → 주차 완료, 정지
+NAV_PARK_FAILED = "PARK_FAILED"  # 후진 중 보호 장치(시간 초과·칸 정보 끊김·처음부터 안 보임 등)로 정지
+NAV_AVOID_STOP = "AVOID_STOP"  # 피할 색 칸이 보여 정지 (범위 축소안, #115)
 NAV_VOICE_STOP = "VOICE_STOP"  # 음성 정지 요청으로 정지
-NAV_PI_LOST = "PI_LOST"        # Pi 하트비트 끊김으로 목표 취소
+NAV_PI_LOST = "PI_LOST"        # 전진 탐색 중 Pi 하트비트 끊김으로 목표 취소
 NAV_FAILED = "FAILED"          # 제한 시간 안에 목표 칸을 찾지 못함
-NAV_STATES = (NAV_IDLE, NAV_MOVING, NAV_APPROACH, NAV_ARRIVED, NAV_AVOID_STOP,
-              NAV_VOICE_STOP, NAV_PI_LOST, NAV_FAILED)
+NAV_STATES = (NAV_IDLE, NAV_SEARCH, NAV_FOUND, NAV_REVERSING, NAV_PARKED, NAV_PARK_FAILED,
+              NAV_AVOID_STOP, NAV_VOICE_STOP, NAV_PI_LOST, NAV_FAILED)
 
 # VOICE_STATE.result
 VOICE_OK = "OK"
@@ -117,17 +124,29 @@ def stop_body(stop, source="voice_keyword"):
     return {"stop": bool(stop), "source": source}
 
 
-def goal_body(action, slot=None, avoid=None, text=""):
-    body = {"action": action, "slot": slot, "avoid": list(avoid or []), "text": text}
+def goal_body(action, slot=None, avoid=None, text="", color=None):
+    """NAV_GOAL 본문
+
+    park 목표는 색(color) 또는 칸 번호(slot) 중 **하나만** 씁니다. 기본은 색 목표입니다.
+        {"action": "park", "color": "orange", "slot": null, ...}   "주황색 칸에 주차해"
+        {"action": "park", "color": null, "slot": 3, ...}          "3번 칸에 주차해" (하위 호환)
+    칸 번호 목표는 Pi 비전이 SLOT_STATUS.slot에 넣는 번호(vision.slot_colors 색 → 번호)와 비교합니다.
+    """
+    body = {"action": action, "color": color, "slot": slot, "avoid": list(avoid or []), "text": text}
     check_goal(body)
     return body
 
 
 def slot_body(detected, slot=None, color=None, offset=0.0, near=0.0, confidence=0.0):
-    """칸 인식 결과
+    """칸 인식 결과 (Pi 카메라는 차량 **뒤**에 달려 뒤쪽 바닥을 봅니다)
 
-    offset: 칸 중심의 좌우 위치 (-1 왼쪽 끝 ~ +1 오른쪽 끝, 0 = 화면 가운데)
-    near  : 칸 아래쪽 끝이 화면 아래에서 얼마나 가까운지 (0 = 화면 위, 1 = 화면 맨 아래 = 차체 바로 앞)
+    slot  : vision.slot_colors로 색에서 바꾼 칸 번호 (없으면 null). 판단은 색으로 합니다.
+    offset: 칸 중심의 좌우 위치. **카메라 화면 기준** -1 화면 왼쪽 끝 ~ +1 화면 오른쪽 끝, 0 = 가운데.
+            카메라가 뒤를 보므로 차량 진행 방향 기준으로는 좌우가 반대입니다(+ = 화면 오른쪽 = 차량 왼쪽).
+            후진은 조향 없이 똑바로 하므로 offset은 발견 판단(칸이 선 위 정면인지)과 기록에만 씁니다.
+    near  : 칸 아래쪽 끝이 화면 아래에서 얼마나 가까운지 (0 = 화면 위 = 차량에서 먼 쪽,
+            1 = 화면 맨 아래 = 뒤 범퍼 바로 뒤). 후진하면 칸이 화면 아래로 내려오며 near가 커지고,
+            차체 밑으로 들어가면 화면에서 사라집니다(detected false) → 주차 완료 판단.
     """
     return {"detected": bool(detected), "slot": slot, "color": color,
             "offset": round(float(offset), 3), "near": round(float(near), 3),
@@ -135,8 +154,9 @@ def slot_body(detected, slot=None, color=None, offset=0.0, near=0.0, confidence=
 
 
 def nav_status_body(state, goal_slot=None, avoid=None, estop=False, estop_cause="NONE",
-                    pi_link=True, detail=""):
-    return {"state": state, "goal_slot": goal_slot, "avoid": list(avoid or []),
+                    pi_link=True, detail="", goal_color=None):
+    """detail: 실패·정지 이유 등 사람이 읽는 설명 (예: "후진 시간 초과")"""
+    return {"state": state, "goal_color": goal_color, "goal_slot": goal_slot, "avoid": list(avoid or []),
             "estop": bool(estop), "estop_cause": estop_cause, "pi_link": bool(pi_link),
             "detail": detail}
 
@@ -156,16 +176,29 @@ def check_goal(msg):
     if action not in ACTIONS:
         raise ProtocolError("알 수 없는 action: {}".format(action))
     slot = msg.get("slot")
+    color = msg.get("color")            # 색 목표가 없던 옛 메시지는 color 키가 없음 → None
     if action == "park":
-        if not isinstance(slot, int) or isinstance(slot, bool) or not SLOT_MIN <= slot <= SLOT_MAX:
-            raise ProtocolError("park에는 {}~{} 칸 번호가 필요함: {}".format(SLOT_MIN, SLOT_MAX, slot))
-    elif slot is not None:
-        raise ProtocolError("{}에는 칸 번호를 쓰지 않음".format(action))
+        if color is not None and slot is not None:
+            raise ProtocolError("park에는 색(color)과 칸 번호(slot) 중 하나만 씀")
+        if color is None and slot is None:
+            raise ProtocolError("park에는 목표 색 또는 {}~{} 칸 번호가 필요함".format(SLOT_MIN, SLOT_MAX))
+        if color is not None and color not in COLORS:
+            raise ProtocolError("목표 색 이름이 잘못됨: {}".format(color))
+        if slot is not None and (not isinstance(slot, int) or isinstance(slot, bool)
+                                 or not SLOT_MIN <= slot <= SLOT_MAX):
+            raise ProtocolError("park 칸 번호는 {}~{}: {}".format(SLOT_MIN, SLOT_MAX, slot))
+    else:
+        if slot is not None:
+            raise ProtocolError("{}에는 칸 번호를 쓰지 않음".format(action))
+        if color is not None:
+            raise ProtocolError("{}에는 목표 색을 쓰지 않음".format(action))
     avoid = msg.get("avoid", [])
     if not isinstance(avoid, list) or any(c not in COLORS for c in avoid):
         raise ProtocolError("avoid 색 이름이 잘못됨: {}".format(avoid))
     if action == "avoid" and not avoid:
         raise ProtocolError("avoid에는 피할 색이 하나 이상 필요함")
+    if color is not None and color in avoid:
+        raise ProtocolError("목표 색({})을 피할 색에 넣을 수 없음".format(color))
 
 
 def _check_stop(msg):

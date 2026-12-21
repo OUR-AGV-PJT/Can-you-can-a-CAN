@@ -62,7 +62,7 @@ class FakeCamera(object):
 
 
 class FakeDetector(object):
-    def detect(self, frame):
+    def detect(self, frame, prefer=None):
         return SlotObservation(True, 2, "blue", 0.0, 0.5, 0.9)
 
 

@@ -2,7 +2,7 @@
 
 스레드
   - 하트비트: 100ms마다 PI_HEARTBEAT (STT·비전·TTS 상태 포함)
-  - 비전    : 100ms마다 카메라 프레임 → SlotDetector → SLOT_STATUS
+  - 비전    : 100ms마다 뒤 카메라 프레임 → SlotDetector(목표 색 우선) → SLOT_STATUS
   - 감시    : NAV_STATUS가 1초 넘게 안 오면 "Jetson 연결 끊김" 안내
   - 음성    : push-to-talk로 녹음 → STT → handle_text() (메인 스레드 또는 __main__에서 호출)
 
@@ -16,7 +16,7 @@ import threading
 import time
 
 from . import protocol
-from .voice import AsyncSpeaker, goal_message, nav_message
+from .voice import AsyncSpeaker, goal_message, goal_name, nav_message
 
 log = logging.getLogger("saypark.app")
 
@@ -37,6 +37,7 @@ class SayParkNode(object):
         self.nav_status_time = None
         self.jetson_alive = False
         self.last_slot = None
+        self.goal_color = None          # 마지막으로 보낸 색 목표 (비전이 이 색 칸을 우선 보고)
         self.vision_state = "off" if detector is None else "ok"
         self.history = []               # (문장, Command) 최근 기록
 
@@ -77,7 +78,13 @@ class SayParkNode(object):
             self.recorder.start()
             wait_release()
             wav = self.recorder.stop()
-        text = self.stt.transcribe(wav) if self.stt is not None else ""
+        try:
+            text = self.stt.transcribe(wav) if self.stt is not None else ""
+        except (KeyboardInterrupt, EOFError):
+            raise
+        except Exception:               # STT·입력 오류 한 번으로 노드가 끝나지 않게
+            log.exception("음성 인식(입력) 오류")
+            text = ""
         stt_ms = round((self.clock() - stt_start) * 1000, 1)
         if not text:
             self.speaker.say("잘 듣지 못했습니다. 다시 말씀해 주세요.")
@@ -98,10 +105,14 @@ class SayParkNode(object):
                 # 음성 정지·도착 정지를 풀고 다시 출발 (Jetson이 STOP_REQUEST를 해제)
                 self.link.publish(protocol.TOPIC_PI_STOP, protocol.stop_body(False, "voice_resume"))
             self.link.publish(protocol.TOPIC_NAV_GOAL, cmd.goal_body())
+            if cmd.action == "park":
+                self.goal_color = cmd.color
+            elif cmd.action == "go":
+                self.goal_color = None
             if cmd.action == "status":
                 self.speaker.say(self.status_sentence())
             else:
-                self.speaker.say(goal_message(cmd.action, cmd.slot, cmd.avoid))
+                self.speaker.say(goal_message(cmd.action, cmd.slot, cmd.avoid, cmd.color))
             result = protocol.VOICE_OK
         else:
             self.speaker.say("명령을 이해하지 못했습니다. 다시 말씀해 주세요.")
@@ -116,11 +127,13 @@ class SayParkNode(object):
         st = self.nav_status
         if not self.jetson_alive or st is None:
             return "Jetson과 연결되어 있지 않습니다."
-        names = {"IDLE": "목표 없이 선을 따라가는 중", "MOVING": "{}번 칸을 찾는 중", "APPROACH": "{}번 칸에 다가가는 중",
-                 "ARRIVED": "{}번 칸에 도착한 상태", "AVOID_STOP": "피할 칸 앞에 멈춘 상태",
+        names = {"IDLE": "목표 없이 선을 따라가는 중", "SEARCH": "{}을 찾는 중",
+                 "FOUND": "{}을 찾아 후진을 기다리는 중", "REVERSING": "{}으로 후진하는 중",
+                 "PARKED": "{}에 주차한 상태", "PARK_FAILED": "주차하지 못하고 멈춘 상태",
+                 "AVOID_STOP": "피할 칸에서 멈춘 상태",
                  "VOICE_STOP": "음성 정지 상태", "PI_LOST": "통신 끊김으로 목표를 취소한 상태",
                  "FAILED": "목표 칸을 찾지 못한 상태"}
-        sentence = names.get(st["state"], st["state"]).format(st.get("goal_slot"))
+        sentence = names.get(st["state"], st["state"]).format(goal_name(st.get("goal_color"), st.get("goal_slot")))
         if st.get("estop"):
             sentence += ", 비상정지 중"
         return "지금은 {}입니다.".format(sentence)
@@ -153,7 +166,7 @@ class SayParkNode(object):
             obs_body = protocol.slot_body(False)
         else:
             self.vision_state = "ok"
-            self.last_slot = self.detector.detect(frame)
+            self.last_slot = self.detector.detect(frame, prefer=self.goal_color)
             obs_body = self.last_slot.body()
         self.link.publish(protocol.TOPIC_SLOT_STATUS, obs_body)
 

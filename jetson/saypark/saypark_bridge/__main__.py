@@ -69,8 +69,9 @@ def main(argv=None):
         while True:
             time.sleep(1.0)
             body = bridge.status_body()
-            print("상태 {} 목표 {} Pi연결 {} 비상정지 {} {}".format(
-                body["state"], body["goal_slot"], body["pi_link"], body["estop"], body["estop_cause"]))
+            print("상태 {} 목표 색 {} 칸 {} Pi연결 {} 비상정지 {} {} 덮어쓰기 {} {}".format(
+                body["state"], body["goal_color"], body["goal_slot"], body["pi_link"], body["estop"],
+                body["estop_cause"], bridge.drive_override, body["detail"]))
     except KeyboardInterrupt:
         pass
     finally:

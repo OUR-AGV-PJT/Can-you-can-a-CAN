@@ -2,12 +2,13 @@
 
 처리 순서
   1. 키워드 정지: "정지·멈춰·브레이크·잠깐 서" 등은 LLM을 거치지 않고 바로 stop으로 처리합니다(#112).
-  2. 규칙 해석: "3번 칸에 주차해", "빨간 칸 피해", "출발" 같은 자주 쓰는 문장은 규칙으로 바로 바꿉니다.
+  2. 규칙 해석: "주황색 칸에 주차해", "3번 칸에 주차해", "빨간 칸 피해", "출발" 같은 자주 쓰는 문장은
+     규칙으로 바로 바꿉니다. 목표는 색 칸(빨강·주황·노랑·초록·파랑)이 기본이고 칸 번호는 하위 호환입니다.
      Pi 5 로컬 LLM이 평균 6초 걸리므로(SAYPARK.md 8장) 지연을 줄이는 목적입니다.
   3. LLM 해석: 규칙에 맞지 않으면 Ollama(agv-qwen3)에 물어 JSON을 받습니다.
      llm.remote_host(원격 LLM 서버, #128)가 있으면 먼저 부르고, 끊기거나 느리면 Pi 5 로컬 Ollama로
      자동 전환합니다(llm_client.FallbackLlm). 어느 쪽이 답했는지는 Command.llm_source에 남깁니다.
-  4. 검사: action·칸 번호·색 이름을 protocol.check_goal로 확인하고, 맞지 않으면 unknown(재질문)입니다(#107).
+  4. 검사: action·목표 색·칸 번호·피할 색 이름을 protocol.check_goal로 확인하고, 맞지 않으면 unknown(재질문)입니다(#107).
 """
 import json
 import logging
@@ -29,14 +30,23 @@ STOP_PATTERNS = (
     re.compile(r"(?:^|\s)서\s*봐(?:요|라)?" + _STOP_END),
 )
 RESUME_WORDS = ("출발", "다시 가", "다시가", "계속 가", "재개", "가자", "가 줘", "가줘")
+# 영어 출발 표현 ("stop"이 정지 키워드라 짝을 맞춤). 낱말 단위로만 찾습니다("restarting"·"started"는 아님).
+# "go"는 "go"(선 따라가기 명령 이름)·"google"·"ago"와 헷갈려 넣지 않습니다.
+_RESUME_EN = re.compile(r"(?<![a-z])(?:start|restart|resume|continue)(?![a-z])")
 STATUS_WORDS = ("상태", "어디", "지금 뭐")
 AVOID_WORDS = ("피해", "피하", "말고", "빼고", "제외")
+# 색 칸을 목표로 삼는 말 ("주황색 칸에 주차해", "오렌지 칸으로 가")
+PARK_WORDS = ("주차", "세워", "세우", "대 줘", "대줘", "넣어", "들어가")
+# "빨강은 …", "파란 칸은 …"처럼 색 바로 뒤가 은·는이면 목표로 단정하지 않음 (피하라는 말이 뒤따르는 경우가 많음)
+_TOPIC_RE = re.compile(r"^\s*(?:색)?\s*(?:칸|자리|구역|존)?\s*(?:은|는)(?![가-힣])")
+_TARGET_RE = re.compile(r"^\s*(?:색)?\s*(?:칸|자리|구역|존)?\s*(?:에|으로|로)(?!\s*(?:는|은))")
 
 COLOR_WORDS = {
     "red": ("빨간", "빨강", "적색", "레드"),
-    "blue": ("파란", "파랑", "청색", "블루"),
-    "green": ("초록", "녹색", "그린"),
+    "orange": ("주황", "오렌지"),
     "yellow": ("노란", "노랑", "황색", "옐로"),
+    "green": ("초록", "녹색", "그린"),
+    "blue": ("파란", "파랑", "청색", "블루"),
 }
 KOREAN_NUMBERS = {"일": 1, "이": 2, "삼": 3, "사": 4, "오": 5, "육": 6, "칠": 7, "팔": 8, "구": 9,
                   "한": 1, "하나": 1, "두": 2, "둘": 2, "세": 3, "셋": 3, "네": 4, "넷": 4,
@@ -45,10 +55,12 @@ _SLOT_RE = re.compile(r"(\d+|하나|다섯|여섯|일곱|여덟|아홉|[일이�
 
 LLM_PROMPT = (
     "너는 AGV 내비게이션 명령 변환기다. 작업자 문장을 JSON 한 줄로만 답한다.\n"
-    "형식: {{\"action\": \"park|go|avoid|stop|resume|status|unknown\", \"slot\": 정수 또는 null, "
-    "\"avoid\": [\"red|blue|green|yellow\" ...]}}\n"
-    "규칙: 칸에 세우라는 말은 park와 slot. 특정 색 칸을 피하라는 말은 avoid 목록. "
-    "그냥 출발·계속은 resume. 목표 없이 따라가기는 go. 관계없는 말은 unknown.\n"
+    "형식: {{\"action\": \"park|go|avoid|stop|resume|status|unknown\", "
+    "\"color\": \"red|orange|yellow|green|blue\" 또는 null, \"slot\": 정수 또는 null, "
+    "\"avoid\": [\"red|orange|yellow|green|blue\" ...]}}\n"
+    "규칙: 색 칸에 세우라는 말은 park와 color(slot은 null). 몇 번 칸에 세우라는 말은 park와 slot(color는 null). "
+    "특정 색 칸을 피하라는 말은 avoid 목록. 그냥 출발·계속은 resume. 목표 없이 따라가기는 go. "
+    "관계없는 말은 unknown.\n"
     "문장: {text}\nJSON:"
 )
 
@@ -63,9 +75,10 @@ class Command(object):
     """
 
     def __init__(self, kind, action=None, slot=None, avoid=None, text="", used_llm=False,
-                 parse_ms=0.0, error="", source="", llm_fallback=False):
+                 parse_ms=0.0, error="", source="", llm_fallback=False, color=None):
         self.kind = kind
         self.action = action
+        self.color = color              # park 색 목표 (red·orange·yellow·green·blue), 칸 번호 목표면 None
         self.slot = slot
         self.avoid = list(avoid or [])
         self.text = text
@@ -81,10 +94,11 @@ class Command(object):
         return self.source if self.source in (SOURCE_REMOTE, SOURCE_LOCAL) else ""
 
     def goal_body(self):
-        return protocol.goal_body(self.action, self.slot, self.avoid, self.text)
+        return protocol.goal_body(self.action, self.slot, self.avoid, self.text, color=self.color)
 
     def as_dict(self):
-        return {"kind": self.kind, "action": self.action, "slot": self.slot, "avoid": self.avoid}
+        return {"kind": self.kind, "action": self.action, "color": self.color, "slot": self.slot,
+                "avoid": self.avoid}
 
     def log_dict(self):
         """PI_VOICE command 필드용: 해석 결과 + 해석한 쪽(원격·로컬·규칙) + 전환 여부"""
@@ -102,13 +116,62 @@ def normalize(text):
     return re.sub(r"\s+", " ", (text or "").strip().lower())
 
 
-def find_colors(text):
-    found = []
+def _color_hits(text):
+    """[(위치, 색, 찾은 낱말)] 색마다 처음 나온 곳, 위치 순
+
+    낱말이 겹치면 먼저 시작한 낱말만 씁니다. "주황색"의 "황색"(노랑)을 노란색으로 잡지 않기 위해서입니다.
+    """
+    occ = []
     for color, words in COLOR_WORDS.items():
-        positions = [text.find(w) for w in words if w in text]
-        if positions:
-            found.append((min(positions), color))
-    return [c for _, c in sorted(found)]
+        for w in words:
+            start = text.find(w)
+            while start >= 0:
+                occ.append((start, -len(w), color, w))
+                start = text.find(w, start + 1)
+    found, taken_until, seen = [], -1, set()
+    for start, neg_len, color, word in sorted(occ):
+        if start < taken_until:
+            continue                    # 앞 낱말과 겹침
+        taken_until = start - neg_len
+        if color not in seen:
+            seen.add(color)
+            found.append((start, color, word))
+    return found
+
+
+def find_colors(text):
+    return [c for _, c, _ in _color_hits(text)]
+
+
+def split_colors(text):
+    """문장 속 색을 목표 색과 피할 색으로 나눕니다. (목표 색 목록, 피할 색 목록)
+
+    색 낱말 뒤부터 다음 색 낱말 앞까지를 그 색의 구간으로 보고
+      - 구간에 피하라는 말("피해·빼고·말고·제외")이 있으면 피할 색
+      - 구간이 "에·으로·로"(예: "주황색 칸에")로 이어지거나 주차하라는 말이 있으면 목표 색
+      - 둘 다 아니면 보류: 문장 어딘가에 주차하라는 말이 있고 목표 색이 없으면 목표 색,
+        그렇지 않고 피하라는 말이 있으면 피할 색("노란 칸이랑 초록 칸은 빼고")
+    """
+    hits = _color_hits(text)
+    targets, avoids, pending = [], [], []
+    for i, (pos, color, word) in enumerate(hits):
+        end = hits[i + 1][0] if i + 1 < len(hits) else len(text)
+        seg = text[pos + len(word):end]
+        slot_match = _SLOT_RE.search(seg)
+        if slot_match:
+            seg = seg[:slot_match.start()]  # 칸 번호 뒤의 "세워"는 번호 목표의 말 ("빨강은 건너뛰고 6번에 세워")
+        if any(w in seg for w in AVOID_WORDS):
+            avoids.append((pos, color))
+        elif _TARGET_RE.search(seg) or (any(w in seg for w in PARK_WORDS) and not _TOPIC_RE.search(seg)):
+            targets.append((pos, color))
+        else:
+            pending.append((pos, color))
+    if pending:
+        if not targets and find_slot(text) is None and any(w in text for w in PARK_WORDS):
+            targets += pending
+        elif any(w in text for w in AVOID_WORDS):
+            avoids += pending
+    return [c for _, c in sorted(targets)], [c for _, c in sorted(avoids)]
 
 
 def find_slot(text):
@@ -134,8 +197,14 @@ def parse_rules(text):
     slot = find_slot(t)
     colors = find_colors(t)
     avoid_said = any(w in t for w in AVOID_WORDS)
-    avoid = colors if avoid_said else []
+    targets, avoid_colors = split_colors(t)
 
+    if targets:
+        # 색 목표가 기본. 칸 번호가 같이 나와도 색으로 찾습니다.
+        if len(targets) > 1:
+            return Command("unknown", text=text, error="목표 색이 둘 이상: {}".format(targets))
+        return Command("goal", "park", None, avoid_colors, text, color=targets[0])
+    avoid = colors if avoid_said else []
     if slot is not None:
         if not protocol.SLOT_MIN <= slot <= protocol.SLOT_MAX:
             return Command("unknown", text=text, error="칸 번호 범위 밖: {}".format(slot))
@@ -144,7 +213,7 @@ def parse_rules(text):
         return Command("goal", "avoid", None, avoid, text)
     if any(w in t for w in STATUS_WORDS):
         return Command("goal", "status", text=text)
-    if any(w in t for w in RESUME_WORDS):
+    if any(w in t for w in RESUME_WORDS) or _RESUME_EN.search(t):
         return Command("goal", "resume", text=text)
     if "따라" in t and ("가" in t or "주행" in t):
         return Command("goal", "go", text=text)
@@ -163,17 +232,21 @@ def from_json(obj, text, source="llm"):
     slot = obj.get("slot")
     if isinstance(slot, str) and slot.isdigit():
         slot = int(slot)
+    color = obj.get("color") or None
     if action != "park":
         slot = None
+        color = None
+    elif color is not None:
+        slot = None                     # 색 목표가 있으면 색으로 찾음 (protocol: 둘 중 하나만)
     avoid = obj.get("avoid") or []
     if isinstance(avoid, str):
         avoid = [avoid]
-    body = {"action": action, "slot": slot, "avoid": avoid}
+    body = {"action": action, "color": color, "slot": slot, "avoid": avoid}
     try:
         protocol.check_goal(body)
     except protocol.ProtocolError as error:
         return Command("unknown", text=text, used_llm=True, error=str(error), source=source)
-    return Command("goal", action, slot, avoid, text, used_llm=True, source=source)
+    return Command("goal", action, slot, avoid, text, used_llm=True, source=source, color=color)
 
 
 def extract_json(reply):

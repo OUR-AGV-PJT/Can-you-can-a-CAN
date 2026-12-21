@@ -5,7 +5,8 @@ cv2 = pytest.importorskip("cv2")
 
 from saypark_pi.vision import SlotDetector  # noqa: E402
 
-BGR = {"red": (40, 40, 220), "blue": (220, 80, 30), "green": (60, 180, 60), "yellow": (40, 220, 230)}
+BGR = {"red": (40, 40, 220), "orange": (0, 140, 255), "yellow": (40, 220, 230), "green": (60, 180, 60),
+       "blue": (220, 80, 30)}
 
 
 def floor(w=640, h=480):
@@ -19,7 +20,7 @@ def patch(img, color, x0, y0, x1, y1):
     return img
 
 
-@pytest.mark.parametrize("color, slot", [("red", 1), ("blue", 2), ("green", 3), ("yellow", 4)])
+@pytest.mark.parametrize("color, slot", [("red", 1), ("blue", 2), ("green", 3), ("yellow", 4), ("orange", 5)])
 def test_each_color_maps_to_slot(color, slot):
     obs = SlotDetector().detect(patch(floor(), color, 240, 300, 400, 420))
     assert obs.detected and obs.color == color and obs.slot == slot
@@ -51,3 +52,46 @@ def test_custom_slot_colors_and_body():
     obs = SlotDetector(slot_colors={"7": "blue"}).detect(patch(floor(), "blue", 240, 300, 400, 420))
     body = obs.body()
     assert body["slot"] == 7 and body["color"] == "blue" and body["detected"] is True
+
+
+def hsv_h(bgr):
+    return int(cv2.cvtColor(np.uint8([[bgr]]), cv2.COLOR_BGR2HSV)[0, 0, 0])
+
+
+@pytest.mark.parametrize("color, bgr", [
+    ("red", (40, 40, 220)), ("red", (30, 20, 200)), ("red", (60, 30, 230)),            # 진한 빨강·자줏빛 빨강
+    ("orange", (0, 140, 255)), ("orange", (30, 120, 255)), ("orange", (40, 160, 240)), ("orange", (0, 100, 230)),
+    ("yellow", (40, 220, 230)), ("yellow", (0, 200, 255)), ("yellow", (60, 230, 220)),
+    ("green", (60, 180, 60)), ("blue", (220, 80, 30)),
+])
+def test_five_colors_distinguished(color, bgr):
+    """빨강·주황·노랑이 서로 섞이지 않음 (색상 H가 붙어 있는 세 색)"""
+    img = floor()
+    cv2.rectangle(img, (240, 300), (400, 420), bgr, -1)
+    obs = SlotDetector().detect(img)
+    assert obs.detected and obs.color == color, "BGR {} (H={}) → {}".format(bgr, hsv_h(bgr), obs.color)
+
+
+def test_default_hue_ranges_do_not_overlap():
+    from saypark_pi.vision import DEFAULT_HSV
+    spans = sorted((low[0], high[0], color) for color, ranges in DEFAULT_HSV.items() for low, high in ranges)
+    for (l1, h1, c1), (l2, h2, c2) in zip(spans, spans[1:]):
+        assert h1 < l2, "{}({}~{})와 {}({}~{}) H 범위가 겹침".format(c1, l1, h1, c2, l2, h2)
+
+
+def test_each_color_only_its_own_mask():
+    det = SlotDetector()
+    for color, bgr in BGR.items():
+        hsv = cv2.cvtColor(np.uint8([[bgr] * 4] * 4), cv2.COLOR_BGR2HSV)
+        hits = [c for c in det.hsv_ranges if det.mask(hsv, c).any()]
+        assert hits == [color], (color, hits)
+
+
+def test_prefer_goal_color_over_larger_other_color():
+    img = patch(floor(), "blue", 0, 200, 300, 470)          # 큰 파랑
+    img = patch(img, "orange", 400, 300, 500, 400)          # 작은 주황
+    det = SlotDetector()
+    assert det.detect(img).color == "blue"
+    obs = det.detect(img, prefer="orange")
+    assert obs.color == "orange" and obs.slot == 5
+    assert det.detect(patch(floor(), "blue", 240, 300, 400, 420), prefer="orange").color == "blue"
