@@ -1,0 +1,52 @@
+"""설정 읽기 (config.json, 환경변수)
+
+우선순위: 명령줄 > 환경변수(SAYPARK_BROKER, OLLAMA_HOST, LLM_MODEL) > config.json > 기본값
+config.example.json을 config.json으로 복사해 Pi 5에 맞게 고칩니다.
+"""
+import copy
+import json
+import os
+
+DEFAULTS = {
+    "broker": {"host": "192.168.0.10", "port": 1883},       # Jetson의 Wi-Fi 주소 (mosquitto)
+    "llm": {"enabled": True, "host": "http://127.0.0.1:11434", "model": "agv-qwen3",
+            "timeout_s": 15, "num_predict": 64},
+    "stt": {"engine": "whisper.cpp", "binary": "whisper-cli", "model": "~/whisper.cpp/models/ggml-base.bin",
+            "language": "ko", "threads": 4},
+    "audio": {"mic_device": "default", "speaker_device": "default", "max_record_s": 8},
+    "tts": {"engine": "espeak-ng", "voice": "ko", "speed": 165},
+    "vision": {"enabled": True, "source": "picamera2", "width": 640, "height": 480,
+               "roi_top": 0.3, "min_area_ratio": 0.01, "full_area_ratio": 0.08,
+               "slot_colors": {"1": "red", "2": "blue", "3": "green", "4": "yellow"},
+               "hsv_ranges": None},
+    "ptt": {"gpio_pin": None},      # 버튼 GPIO 번호 (BCM). None이면 Enter 키
+}
+
+
+def merge(base, extra):
+    out = copy.deepcopy(base)
+    for key, value in (extra or {}).items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+def load(path=None, env=None):
+    env = os.environ if env is None else env
+    cfg = copy.deepcopy(DEFAULTS)
+    if path and os.path.isfile(path):
+        with open(path, encoding="utf-8") as f:
+            cfg = merge(cfg, json.load(f))
+    if env.get("SAYPARK_BROKER"):
+        host, _, port = env["SAYPARK_BROKER"].partition(":")
+        cfg["broker"]["host"] = host
+        if port:
+            cfg["broker"]["port"] = int(port)
+    if env.get("OLLAMA_HOST"):
+        cfg["llm"]["host"] = env["OLLAMA_HOST"]
+    if env.get("LLM_MODEL"):
+        cfg["llm"]["model"] = env["LLM_MODEL"]
+    cfg["stt"]["model"] = os.path.expanduser(cfg["stt"]["model"])
+    return cfg

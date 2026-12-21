@@ -110,6 +110,17 @@ flowchart LR
 - **Pi 하트비트 타임아웃**: Wi-Fi 지연을 고려해 실측 후 정합니다(초안 500ms). 끊기면 Jetson이 내비게이션 목표를 취소하고 선 따라가기 기본 주행으로 돌아가거나 정지합니다.
 - **QoS**: 정지 요청과 목표는 QoS 1(최소 한 번 전달), 주기 메시지는 QoS 0으로 둡니다.
 
+### 5.1 구현 위치 (2026-12-21)
+
+| 위치 | 내용 |
+|---|---|
+| [raspberrypi5/](../raspberrypi5/README.md) | Pi 5 노드: 녹음·STT(whisper.cpp), 명령 해석(키워드 정지 → 규칙 → agv-qwen3), TTS(espeak-ng), 색 칸 인식(OpenCV HSV), MQTT 송수신 |
+| [jetson/saypark/](../jetson/saypark/README.md) | Jetson 브리지: MQTT 수신, 목표 칸 도착·피할 칸 판단(Navigator), CAN 게이트웨이 `request_stop(OPERATOR)` 전달, Pi 하트비트 감시, NAV_STATUS 송신 |
+| `.github/workflows/saypark-ci.yml` | 두 폴더 단위 시험(69개)과 Jetson 코드 Python 3.6 문법 검사 |
+
+- 메시지 정의(`protocol.py`)와 MQTT 연결(`mqtt_link.py`)은 두 폴더에 같은 파일로 두고, 시험에서 내용이 같은지 확인합니다.
+- 하드웨어 확인(마이크·스피커·카메라 #111, HSV 기준값 #113, 실차 통합 #110)은 남아 있습니다.
+
 ## 6. 안전 원칙
 
 - 모터 명령(`DRIVE_CMD`)은 **Jetson만** 보냅니다. Pi 5는 목표와 칸 정보만 보내고 모터를 직접 움직이지 않습니다.

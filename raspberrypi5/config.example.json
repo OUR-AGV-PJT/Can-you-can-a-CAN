@@ -1,0 +1,15 @@
+{
+  "broker": {"host": "192.168.0.10", "port": 1883},
+  "llm": {"enabled": true, "host": "http://127.0.0.1:11434", "model": "agv-qwen3", "timeout_s": 15, "num_predict": 64},
+  "stt": {"engine": "whisper.cpp", "binary": "/home/pi/whisper.cpp/build/bin/whisper-cli",
+          "model": "~/whisper.cpp/models/ggml-base.bin", "language": "ko", "threads": 4},
+  "audio": {"mic_device": "default", "speaker_device": "default", "max_record_s": 8},
+  "tts": {"engine": "espeak-ng", "voice": "ko", "speed": 165},
+  "vision": {
+    "enabled": true, "source": "picamera2", "width": 640, "height": 480,
+    "roi_top": 0.3, "min_area_ratio": 0.01, "full_area_ratio": 0.08,
+    "slot_colors": {"1": "red", "2": "blue", "3": "green", "4": "yellow"},
+    "hsv_ranges": null
+  },
+  "ptt": {"gpio_pin": 17}
+}

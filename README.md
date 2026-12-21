@@ -961,7 +961,9 @@ agv_boost_pjt/
 │   ├── gateway_py/        # 1차 python-can 게이트웨이
 │   ├── gateway_c/         # 2차 SocketCAN C 데몬
 │   ├── logger/            # 주행 로그 저장 프로그램
-│   └── driver/            # /dev/agv 커널 모듈, 시험 프로그램
+│   ├── driver/            # /dev/agv 커널 모듈, 시험 프로그램
+│   └── saypark/           # (확장) Pi 5 ↔ CAN 브리지: MQTT 수신, 목표 칸 판단, 정지 요청 전달
+├── raspberrypi5/          # (확장) SayPark Pi 5 노드: 음성 명령, 색 칸 인식, 안내, MQTT
 ├── tools/                 # 진단 PC BLE 프로그램, 로그 분석
 └── .github/workflows/     # CI: 빌드, 테스트, cppcheck, gcov
 ```

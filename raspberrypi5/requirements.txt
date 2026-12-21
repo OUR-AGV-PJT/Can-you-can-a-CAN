@@ -1,0 +1,8 @@
+# Raspberry Pi 5 (64비트 Debian 13, Python 3.11 이상)
+paho-mqtt>=1.6,<3
+numpy>=1.24
+opencv-python-headless>=4.8
+# 아래는 apt로 설치합니다 (pip 아님)
+#   sudo apt install -y python3-picamera2 python3-gpiozero espeak-ng alsa-utils
+# 시험
+pytest>=7
