@@ -195,7 +195,7 @@ stext(181, 306, 'STT · agv-qwen3 · 색 칸 인식 · TTS');
 // Pi 5에 붙는 부품 (점선 상자)
 top('rect', { x: 345, y: 60, width: 850, height: 262, rx: 10, fill: '#fff', stroke: '#5b6b78', 'stroke-width': 2, 'stroke-dasharray': '8 5' });
 top('text', { x: 360, y: 84, 'font-size': 17, 'font-weight': 700, fill: '#1d2429' }, 'Pi 5에 연결하는 부품 (계획)');
-spic(SP.cam, 375, 96, 0.38); stext(423, 290, 'Pi 카메라 · CSI', { 'font-weight': 700 }); stext(423, 310, '#108 · #111');
+spic(SP.cam, 375, 96, 0.38); stext(430, 290, 'Pi 카메라 · 차량 뒤', { 'font-weight': 700 }); stext(432, 310, '바닥 방향 (후진 주차용)', { 'font-size': 14 });
 spic(SP.mic, 548, 128, 0.38); stext(607, 290, 'I2S 마이크 (예: INMP441)', { 'font-weight': 700 }); stext(607, 310, '핀 연결은 아래 표 · #111');
 spic(SP.spk, 715, 118, 0.32); stext(789, 290, 'USB 스피커', { 'font-weight': 700 }); stext(789, 310, 'TTS 안내 · #111');
 spic(SP.pwr, 920, 108, 0.36); stext(1000, 290, 'USB-C 5V 전원', { 'font-weight': 700 }); stext(1000, 310, '배터리 분기 또는 보조배터리 · #121');
@@ -244,15 +244,20 @@ top('text', { x: 1472, y: 402, 'font-size': 19, 'font-weight': 700, fill: '#1d24
  '말하기 버튼은 11번(GPIO17)과 9번(GND) 사이에 연결합니다. 내부 풀업을 쓰므로 저항이 필요 없습니다 (config.json ptt.gpio_pin = 17).']
   .forEach((t, i) => top('text', { x: 1472, y: 432 + i * 28, 'font-size': 16, fill: '#1d2429' }, '· ' + t));
 // 배선·부품 관련 열린 이슈 (2026-12-21 기준)
-top('rect', { x: 1450, y: 26, width: 1414, height: 334, rx: 10, fill: '#fff', stroke: '#c9d2d8', 'stroke-width': 2 });
+top('rect', { x: 1450, y: 26, width: 1414, height: 292, rx: 10, fill: '#fff', stroke: '#c9d2d8', 'stroke-width': 2 });
 top('text', { x: 1472, y: 58, 'font-size': 20, 'font-weight': 700, fill: '#1d2429' }, '배선·부품 관련 열린 이슈 (2026-12-21 기준)');
 [['W3 실물 배선 확인', ['#70 SN65HVD230·USB2CAN 수령 확인', '#72 Jetson I2C 점유 해제 후 0x60·0x68 검색', '#89 PCA9685 모터 채널 0~3 실측', '#73 궤도 띄우고 정지·전진·좌우 출력', '#74 초음파 거리·IMU 기울기 실측', '#75 HM-10 BLE 고장코드 조회', '#42 CAN 실제 버스 왕복']],
- ['W4 SayPark 부품·통신', ['#114 Pi 5 추가 부품 구매 결정', '#96 Pi 5 CAN 인터페이스 → Wi-Fi로 대체 (CAN 부품 불필요)', '#106 Jetson에서 Pi 5 메시지 수신·하트비트 단절 시 목표 취소', '#111 카메라·마이크·스피커 동작', '#108 Pi 카메라 장착 각도·시야', '#117 장착부·방열 패널 3D 출력', '#121 Pi 5 전원·소비 전류 측정']]]
+ ['W4 SayPark 부품·통신', ['#114 Pi 5 추가 부품 구매 결정', '#96 Pi 5 CAN 인터페이스 → Wi-Fi로 대체 (CAN 부품 불필요)', '#106 Jetson에서 Pi 5 메시지 수신·하트비트 단절 시 목표 취소', '#111 카메라·마이크·스피커 동작', '#108 Pi 카메라 뒤 장착 각도·시야 (바닥 방향)', '#117 장착부·방열 패널 3D 출력', '#121 Pi 5 전원·소비 전류 측정']]]
   .forEach(([h, items], c) => {
     const x = 1472 + c * 640;
     top('text', { x, y: 92, 'font-size': 17, 'font-weight': 700, fill: c ? '#6b4fa0' : '#12615f' }, h);
     items.forEach((t, i) => top('text', { x, y: 122 + i * 30, 'font-size': 17, fill: '#1d2429' }, t));
   });
+// 후진 주차 흐름 한 줄 요약 (뒤 카메라 기준)
+top('rect', { x: 1450, y: 326, width: 1414, height: 38, rx: 10, fill: '#f3effa', stroke: '#8647c7', 'stroke-width': 2 });
+const flow = top('text', { x: 1472, y: 351, 'font-size': 17, fill: '#1d2429' });
+flow.append(make('tspan', { 'font-weight': 700, fill: '#6b4fa0' }, '후진 주차 흐름 (뒤 카메라)  '),
+  make('tspan', {}, '전진 탐색(선 따라) → 뒤 카메라에 목표 색 칸(빨강·주황·노랑·초록·파랑) 발견 · 정지 → 똑바로 후진 → 칸이 카메라에서 사라지면 주차 완료'));
 document.title = errs.length ? 'ERR ' + errs.join(' / ') : 'OK';
 if (errs.length) el('text', { x: 40, y: 30, 'font-size': 26, fill: 'red' }, errs.join(' / '));
 </script></body></html>
