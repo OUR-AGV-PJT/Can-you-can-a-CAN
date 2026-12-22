@@ -2,7 +2,7 @@
  * IoHwAb — 장치 추상화 (BSW, AUTOSAR I/O Hardware Abstraction 축소판)
  *
  * MCAL(I2c, Icu) 위에서 실제 장치를 물리값으로 다룹니다. Rte는 이 모듈만 부릅니다.
- * - 모터: PCA9685 (Waveshare 방식), 좌우 출력 % → 전진·후진 채널 PWM
+ * - 모터: PCA9685 (jetbot 방식), 좌우 출력 % → 모터마다 속도·방향·전진·후진 채널
  * - 초음파: HC-SR04 거리 mm, 연속 실패 시 고장
  * - IMU: MPU-6050 가속도 → 롤·피치(0.1deg), 가속도 크기(1/1000 g)
  */
@@ -13,8 +13,8 @@
 
 /* IMU 측정값 */
 typedef struct {
-	sint16	rollDeci;			// 롤 (0.1 deg, +: 오른쪽으로 기울어짐)
-	sint16	pitchDeci;			// 피치 (0.1 deg, +: 앞이 들림)
+	sint16	rollDeci;			// 차체 롤 (0.1 deg, 장착 각도 보정 뒤, +: 오른쪽으로 기울어짐)
+	sint16	pitchDeci;			// 차체 피치 (0.1 deg, 장착 각도 보정 뒤, +: 앞이 들림)
 	uint16	accelMilliG;		// 가속도 크기 (1/1000 g, 정지 시 약 1000)
 } IoHwAb_ImuDataType;
 

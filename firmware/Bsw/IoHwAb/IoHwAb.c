@@ -8,9 +8,14 @@
 
 #define IOHWAB_PERCENT_MAX		(100)
 #define IOHWAB_RAD_TO_DECI_DEG	(572.957795f)	// 180 / pi x 10
+#define IOHWAB_HALF_TURN_DECI	(1800)			// 180도 (0.1 deg)
+#define IOHWAB_FULL_TURN_DECI	(3600)			// 360도 (0.1 deg)
 
 /* 모터 한 개의 채널 배치 */
 typedef struct {
+	uint8	pwmCh;		// 속도 PWM 채널
+	uint8	inFwdCh;	// 전진 방향 채널
+	uint8	inRevCh;	// 후진 방향 채널
 	uint8	aCh;		// 전진 PWM 채널
 	uint8	bCh;		// 후진 PWM 채널
 	boolean	invert;
@@ -18,8 +23,10 @@ typedef struct {
 
 // iohwab_motorCfg[i] : 0 왼쪽, 1 오른쪽 모터의 채널
 static const iohwab_MotorCfgType iohwab_motorCfg[2] = {
-	{ IOHWAB_LEFT_A_CH,  IOHWAB_LEFT_B_CH,  (IOHWAB_LEFT_INVERT != 0u) },
-	{ IOHWAB_RIGHT_A_CH, IOHWAB_RIGHT_B_CH, (IOHWAB_RIGHT_INVERT != 0u) },
+	{ IOHWAB_LEFT_PWM_CH,  IOHWAB_LEFT_IN_FWD_CH,  IOHWAB_LEFT_IN_REV_CH,
+		IOHWAB_LEFT_A_CH,  IOHWAB_LEFT_B_CH,  (IOHWAB_LEFT_INVERT != 0u) },
+	{ IOHWAB_RIGHT_PWM_CH, IOHWAB_RIGHT_IN_FWD_CH, IOHWAB_RIGHT_IN_REV_CH,
+		IOHWAB_RIGHT_A_CH, IOHWAB_RIGHT_B_CH, (IOHWAB_RIGHT_INVERT != 0u) },
 };
 
 // iohwab_appliedPct[i] : i번 모터에 마지막으로 적용된 출력 (%)
@@ -36,18 +43,42 @@ static IoHwAb_ImuDataType iohwab_imu;	// 최근 IMU 값
 static boolean iohwab_imuValid;			// IMU 값을 한 번이라도 읽었는지
 
 
-/* 모터 한 개를 출력 %로 설정: 전진은 A, 후진은 B 채널에 듀티 (Jetson motor.py와 같은 방식) */
-static Std_ReturnType iohwab_drive_motor(const iohwab_MotorCfgType *cfg, sint8 pct)
+/* 회전 방향이 같은지 (둘 다 전진, 둘 다 후진, 둘 다 정지) */
+static boolean iohwab_is_same_dir(sint8 a, sint8 b)
+{
+	return (((a > 0) == (b > 0)) && ((a < 0) == (b < 0))) ? TRUE : FALSE;
+}
+
+
+/*
+ * 모터 한 개를 출력 %로 설정 (Jetson motor.py와 같은 채널 조합, 0%면 5개 모두 끔)
+ * writeAll이 FALSE면 방향이 그대로라는 뜻이므로 듀티 채널 2개만 써서 I2C 시간을 줄임
+ */
+static Std_ReturnType iohwab_drive_motor(const iohwab_MotorCfgType *cfg, sint8 pct, boolean writeAll)
 {
 	sint16 value = (cfg->invert == TRUE) ? (sint16)(-pct) : (sint16)pct;
 	uint16 duty = (uint16)(((uint32)((value > 0) ? value : -value) * PCA9685_PWM_MAX) / IOHWAB_PERCENT_MAX);
-	uint8 onCh = (value > 0) ? cfg->aCh : cfg->bCh;		// 듀티를 넣을 채널
-	uint8 offCh = (value > 0) ? cfg->bCh : cfg->aCh;	// 0으로 둘 채널
+	uint8 onCh = (value > 0) ? cfg->aCh : cfg->bCh;				// 듀티를 넣을 채널
+	uint8 offCh = (value > 0) ? cfg->bCh : cfg->aCh;			// 0으로 둘 채널
+	uint8 inOnCh = (value > 0) ? cfg->inFwdCh : cfg->inRevCh;	// 켤 방향 채널
+	uint8 inOffCh = (value > 0) ? cfg->inRevCh : cfg->inFwdCh;	// 끌 방향 채널
 	Std_ReturnType ret = E_OK;
 
-	/* 끌 쪽을 먼저 0으로 써서 두 채널이 동시에 켜지는 순간을 없앰, 0%면 두 채널 모두 0 */
-	ret |= Pca9685_SetDuty(IOHWAB_PCA9685_ADDR, offCh, 0u);
+	/* 끌 쪽을 먼저 0으로 써서 양쪽 방향이 동시에 켜지는 순간을 없앰 */
+	if (writeAll == TRUE) {
+		ret |= Pca9685_SetDuty(IOHWAB_PCA9685_ADDR, inOffCh, 0u);
+		ret |= Pca9685_SetDuty(IOHWAB_PCA9685_ADDR, offCh, 0u);
+
+		/* 못 껐으면 반대쪽을 켜지 않고 다음 주기에 다시 시도, 정지는 나머지 채널도 계속 끔 */
+		if ((ret != E_OK) && (duty != 0u)) {
+			return E_NOT_OK;
+		}
+	}
+	ret |= Pca9685_SetDuty(IOHWAB_PCA9685_ADDR, cfg->pwmCh, duty);
 	ret |= Pca9685_SetDuty(IOHWAB_PCA9685_ADDR, onCh, duty);
+	if (writeAll == TRUE) {
+		ret |= Pca9685_SetDuty(IOHWAB_PCA9685_ADDR, inOnCh, (duty != 0u) ? PCA9685_PWM_MAX : 0u);
+	}
 	return (ret == E_OK) ? E_OK : E_NOT_OK;
 }
 
@@ -93,7 +124,22 @@ static void iohwab_ultrasonic_step(void)
 }
 
 
-/* IMU: 가속도를 읽어 롤·피치·크기 계산 */
+/* 센서 각도에서 장착 각도를 빼고 -180 ~ 180도로 맞춤 (0.1 deg, 결과는 항상 sint16 범위 안) */
+static sint16 iohwab_remove_mount(sint32 sensorDeci, sint32 mountDeci)
+{
+	sint32 deci = sensorDeci - mountDeci;
+
+	if (deci > IOHWAB_HALF_TURN_DECI) {
+		deci -= IOHWAB_FULL_TURN_DECI;
+	}
+	else if (deci < -IOHWAB_HALF_TURN_DECI) {
+		deci += IOHWAB_FULL_TURN_DECI;
+	}
+	return (sint16)deci;
+}
+
+
+/* IMU: 가속도를 읽어 차체 롤·피치(장착 각도 보정)와 크기 계산 */
 static void iohwab_imu_step(void)
 {
 	sint16 x;
@@ -119,8 +165,10 @@ static void iohwab_imu_step(void)
 	fx = (float32)x;
 	fy = (float32)y;
 	fz = (float32)z;
-	iohwab_imu.rollDeci = (sint16)(atan2f(fy, fz) * IOHWAB_RAD_TO_DECI_DEG);
-	iohwab_imu.pitchDeci = (sint16)(atan2f(-fx, sqrtf((fy * fy) + (fz * fz))) * IOHWAB_RAD_TO_DECI_DEG);
+	iohwab_imu.rollDeci = iohwab_remove_mount(
+		(sint32)(atan2f(fy, fz) * IOHWAB_RAD_TO_DECI_DEG), IOHWAB_IMU_MOUNT_ROLL_DECI);
+	iohwab_imu.pitchDeci = iohwab_remove_mount(
+		(sint32)(atan2f(-fx, sqrtf((fy * fy) + (fz * fz))) * IOHWAB_RAD_TO_DECI_DEG), IOHWAB_IMU_MOUNT_PITCH_DECI);
 	iohwab_imu.accelMilliG = (uint16)sqrtf((fx * fx) + (fy * fy) + (fz * fz));
 	iohwab_imuValid = TRUE;
 }
@@ -163,6 +211,7 @@ Std_ReturnType IoHwAb_SetMotorOutput(sint8 leftPct, sint8 rightPct)
 	// pct[i] : 0 왼쪽, 1 오른쪽 요청 출력
 	sint8 pct[2] = { iohwab_clamp(leftPct), iohwab_clamp(rightPct) };
 	Std_ReturnType ret = E_OK;
+	boolean writeAll;
 	uint8 i;
 
 	if (iohwab_refreshCount > 0u) {
@@ -176,7 +225,10 @@ Std_ReturnType IoHwAb_SetMotorOutput(sint8 leftPct, sint8 rightPct)
 	}
 	for (i = 0u; i < 2u; i++) {
 		if ((iohwab_motorValid == FALSE) || (pct[i] != iohwab_appliedPct[i])) {
-			if (iohwab_drive_motor(&iohwab_motorCfg[i], pct[i]) != E_OK) {
+			/* 방향 채널은 방향이 바뀌거나 전체를 다시 쓸 때만 씀 */
+			writeAll = ((iohwab_motorValid == FALSE)
+				|| (iohwab_is_same_dir(pct[i], iohwab_appliedPct[i]) == FALSE)) ? TRUE : FALSE;
+			if (iohwab_drive_motor(&iohwab_motorCfg[i], pct[i], writeAll) != E_OK) {
 				ret = E_NOT_OK;
 			}
 		}

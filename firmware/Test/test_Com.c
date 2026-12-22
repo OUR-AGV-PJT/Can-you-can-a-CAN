@@ -6,15 +6,19 @@
 #include "control.h"
 #include "Dem.h"
 
-#define FAKE_TX_MAX		(64u)	// 기록할 송신 프레임 수
+#define FAKE_TX_MAX			(256u)	// 기록할 송신 프레임 수
+#define FAKE_MAILBOX_COUNT	(3u)	// bxCAN 송신 메일박스 수
+#define FAKE_MAILBOX_NO_LIMIT	(255u)	// 메일박스 제한 없음
 
 static uint32 fake_nowMs;		// 가짜 시계
 
-// fake_txId[i], fake_txData[i] : i번째로 송신된 프레임의 ID와 데이터
+// fake_txId[i], fake_txData[i], fake_txMs[i] : i번째로 송신된 프레임의 ID, 데이터, 송신 시각
 static Can_IdType fake_txId[FAKE_TX_MAX];
 static uint8 fake_txData[FAKE_TX_MAX][CAN_DATA_LENGTH_MAX];
+static uint32 fake_txMs[FAKE_TX_MAX];
 
 static uint32 fake_txCount;		// 송신된 프레임 수
+static uint8 fake_mailboxFree;	// 비어 있는 송신 메일박스 수
 
 
 /* 가짜 Gpt */
@@ -24,13 +28,20 @@ uint32 Gpt_GetTickMs(void)
 }
 
 
-/* 가짜 Can_Write: 보낸 프레임을 기록 */
+/* 가짜 Can_Write: 빈 메일박스가 없으면 실패, 있으면 보낸 프레임을 기록 */
 Std_ReturnType Can_Write(const Can_PduType *pdu)
 {
 	uint8 i;
 
+	if (fake_mailboxFree == 0u) {
+		return E_NOT_OK;
+	}
+	if (fake_mailboxFree != FAKE_MAILBOX_NO_LIMIT) {
+		fake_mailboxFree--;
+	}
 	if (fake_txCount < FAKE_TX_MAX) {
 		fake_txId[fake_txCount] = pdu->id;
+		fake_txMs[fake_txCount] = fake_nowMs;
 		for (i = 0u; i < pdu->length; i++) {
 			fake_txData[fake_txCount][i] = pdu->sdu[i];
 		}
@@ -93,10 +104,45 @@ static uint32 count_tx(Can_IdType id)
 }
 
 
+/* 10ms 송신 주기 n번: 호출 사이에 메일박스가 모두 비워져 매번 mailboxes개를 쓸 수 있음 */
+static void run_tx(uint32 n, uint8 mailboxes)
+{
+	uint32 i;
+
+	for (i = 0u; i < n; i++) {
+		fake_mailboxFree = mailboxes;
+		Com_MainFunctionTx();
+		fake_nowMs += 10u;
+	}
+}
+
+
+/* id 프레임이 count번, 매번 정확히 periodMs 간격으로 송신됐는지 확인 */
+static void assert_tx_period(Can_IdType id, uint32 count, uint32 periodMs)
+{
+	uint32 lastMs = 0u;
+	uint32 n = 0u;
+	uint32 i;
+
+	TEST_ASSERT_TRUE(fake_txCount <= FAKE_TX_MAX);
+	for (i = 0u; i < fake_txCount; i++) {
+		if (fake_txId[i] == id) {
+			if (n > 0u) {
+				TEST_ASSERT_EQUAL_UINT32(periodMs, fake_txMs[i] - lastMs);
+			}
+			lastMs = fake_txMs[i];
+			n++;
+		}
+	}
+	TEST_ASSERT_EQUAL_UINT32(count, n);
+}
+
+
 void setUp(void)
 {
 	fake_nowMs = 0u;
 	fake_txCount = 0u;
+	fake_mailboxFree = FAKE_MAILBOX_NO_LIMIT;
 	Com_Init();
 }
 
@@ -263,6 +309,57 @@ static void test_tx_values_and_counter(void)
 }
 
 
+/* 메일박스 3개: 네 메시지가 겹치는 100ms마다 밀린 ECU_STATUS가 다음 10ms에 나가고, 모든 주기는 그대로 */
+static void test_tx_three_mailboxes_keep_periods(void)
+{
+	struct control_ecu_status_t ecu;
+	uint8 expected = 0u;
+	uint32 i;
+
+	run_tx(100u, FAKE_MAILBOX_COUNT);
+
+	assert_tx_period(CONTROL_ESTOP_STATUS_FRAME_ID, 100u, 10u);
+	assert_tx_period(CONTROL_MOTOR_STATUS_FRAME_ID, 50u, 20u);
+	assert_tx_period(CONTROL_SENSOR_STATUS_FRAME_ID, 20u, 50u);
+	assert_tx_period(CONTROL_ECU_STATUS_FRAME_ID, 10u, 100u);
+
+	/* 실패한 시도에서는 롤링 카운터가 오르지 않아 받는 쪽에서 0부터 1씩 늘어남 */
+	for (i = 0u; i < fake_txCount; i++) {
+		if (fake_txId[i] == CONTROL_ECU_STATUS_FRAME_ID) {
+			(void)control_ecu_status_unpack(&ecu, fake_txData[i], CONTROL_ECU_STATUS_LENGTH);
+			TEST_ASSERT_EQUAL_UINT8(expected, ecu.ecu_counter);
+			expected++;
+		}
+	}
+}
+
+
+/* 메일박스가 오래 막혀도 밀린 메시지는 한 개만 남고, 풀리면 그때의 최신 값으로 나감 */
+static void test_tx_retry_sends_latest_once(void)
+{
+	struct control_ecu_status_t ecu;
+
+	Com_SetEcuState(1u);
+	run_tx(25u, 0u);
+	TEST_ASSERT_EQUAL_UINT32(0u, fake_txCount);
+
+	/* 250ms에 풀림: 첫 호출에 앞의 세 메시지, 다음 호출에 ESTOP과 ECU_STATUS */
+	Com_SetEcuState(2u);
+	run_tx(2u, FAKE_MAILBOX_COUNT);
+	TEST_ASSERT_EQUAL_UINT32(2u, count_tx(CONTROL_ESTOP_STATUS_FRAME_ID));
+	TEST_ASSERT_EQUAL_UINT32(1u, count_tx(CONTROL_SENSOR_STATUS_FRAME_ID));
+	TEST_ASSERT_EQUAL_UINT32(1u, count_tx(CONTROL_ECU_STATUS_FRAME_ID));
+	TEST_ASSERT_EQUAL_UINT16(CONTROL_ECU_STATUS_FRAME_ID, fake_txId[fake_txCount - 1u]);
+	(void)control_ecu_status_unpack(&ecu, fake_txData[fake_txCount - 1u], CONTROL_ECU_STATUS_LENGTH);
+	TEST_ASSERT_EQUAL_UINT8(2u, ecu.ecu_state);
+	TEST_ASSERT_EQUAL_UINT8(0u, ecu.ecu_counter);
+
+	/* 밀렸던 만큼 몰아서 나가지 않음 (300ms 예정분이 나가기 전까지 추가 송신 없음) */
+	run_tx(3u, FAKE_MAILBOX_COUNT);
+	TEST_ASSERT_EQUAL_UINT32(1u, count_tx(CONTROL_ECU_STATUS_FRAME_ID));
+}
+
+
 int main(void)
 {
 	UNITY_BEGIN();
@@ -276,5 +373,7 @@ int main(void)
 	RUN_TEST(test_rx_queue_overflow);
 	RUN_TEST(test_tx_periods);
 	RUN_TEST(test_tx_values_and_counter);
+	RUN_TEST(test_tx_three_mailboxes_keep_periods);
+	RUN_TEST(test_tx_retry_sends_latest_once);
 	return UNITY_END();
 }

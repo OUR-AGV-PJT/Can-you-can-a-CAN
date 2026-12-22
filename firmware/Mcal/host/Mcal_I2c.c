@@ -19,6 +19,10 @@
 #define I2C_SIM_MPU_WHO_AM_I_VALUE	(0x68u)
 #define I2C_SIM_DEG_TO_RAD			(3.14159265358979 / 180.0)
 
+/* 가상 IMU 장착 각도 (0.1 deg): 실차처럼 기울어 붙은 센서를 흉내 냄, Config/IoHwAb_Cfg.h의 장착 각도와 같게 둠 */
+#define I2C_SIM_MPU_MOUNT_ROLL_DECI		(-24)
+#define I2C_SIM_MPU_MOUNT_PITCH_DECI	(195)
+
 // i2c_pcaRegs[r] : 가상 PCA9685의 r번 레지스터 값
 static uint8 i2c_pcaRegs[I2C_SIM_REG_COUNT];
 
@@ -51,11 +55,11 @@ static void i2c_put_int16(uint8 *dst, double value)
 }
 
 
-/* SIL 입력의 롤·피치·크기로 가속도 6바이트(X, Y, Z) 생성 */
+/* SIL 입력의 차체 롤·피치에 장착 각도를 더한 센서 각도와 크기로 가속도 6바이트(X, Y, Z) 생성 */
 static void i2c_mpu_make_accel(uint8 *regs)
 {
-	double roll = (double)SimInput_Get("roll_deci", 0) / 10.0 * I2C_SIM_DEG_TO_RAD;
-	double pitch = (double)SimInput_Get("pitch_deci", 0) / 10.0 * I2C_SIM_DEG_TO_RAD;
+	double roll = (double)(SimInput_Get("roll_deci", 0) + I2C_SIM_MPU_MOUNT_ROLL_DECI) / 10.0 * I2C_SIM_DEG_TO_RAD;
+	double pitch = (double)(SimInput_Get("pitch_deci", 0) + I2C_SIM_MPU_MOUNT_PITCH_DECI) / 10.0 * I2C_SIM_DEG_TO_RAD;
 	double scale = (double)SimInput_Get("accel_scale_pct", 100) / 100.0 * i2c_mpu_lsb_per_g();
 
 	i2c_put_int16(&regs[0], -sin(pitch) * scale);
