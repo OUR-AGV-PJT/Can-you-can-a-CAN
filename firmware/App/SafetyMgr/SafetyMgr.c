@@ -17,6 +17,7 @@ typedef struct {
 static Rte_SafetyStateType safety_state;	// 현재 안전 상태
 static Rte_EstopCauseType safety_cause;		// ESTOP·FAULT 원인 (ESTOP_STATUS로 보고)
 static uint32 safety_initElapsedMs;			// INIT에 머문 시간
+static uint32 safety_clearMs;				// 장애물 해소 거리가 이어진 시간
 static boolean safety_obstacle;				// 장애물 근접 (히스테리시스 적용)
 static boolean safety_hbEverOk;				// 하트비트를 한 번이라도 정상으로 받았는지
 
@@ -46,7 +47,7 @@ static boolean safety_check_heartbeat(void)
 }
 
 
-/* 초음파 거리로 장애물 판단 (15cm 미만 근접, 20cm 이상 해소), 고장 여부 반환 */
+/* 초음파 거리로 장애물 판단 (5cm 미만 근접, 7cm 이상이 200ms 이어지면 해소), 고장 여부 반환 */
 static boolean safety_check_obstacle(void)
 {
 	uint16 dist;
@@ -56,12 +57,20 @@ static boolean safety_check_obstacle(void)
 	}
 	if (dist < SAFETYMGR_STOP_DIST_MM) {
 		safety_obstacle = TRUE;
+		safety_clearMs = 0u;
 	}
-	else if (dist >= SAFETYMGR_CLEAR_DIST_MM) {
-		safety_obstacle = FALSE;
+	else if (dist < SAFETYMGR_CLEAR_DIST_MM) {
+		/* 5~7cm 사이는 이전 판단 유지 */
+		safety_clearMs = 0u;
+	}
+	else if (safety_obstacle == TRUE) {
+		safety_clearMs += SAFETYMGR_PERIOD_MS;
+		if (safety_clearMs >= SAFETYMGR_CLEAR_TIME_MS) {
+			safety_obstacle = FALSE;
+		}
 	}
 	else {
-		/* 15~20cm 사이는 이전 판단 유지 */
+		/* 장애물 없음 */
 	}
 	return FALSE;
 }
@@ -275,6 +284,7 @@ void SafetyMgr_Init(void)
 	safety_cause = RTE_ESTOP_NONE;
 	safety_initElapsedMs = 0u;
 	safety_obstacle = FALSE;
+	safety_clearMs = 0u;
 	safety_hbEverOk = FALSE;
 	safety_write_outputs();
 }

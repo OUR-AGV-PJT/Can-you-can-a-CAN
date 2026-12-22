@@ -3,6 +3,7 @@
 #include "fake_Rte.h"
 #include "DriveCtrl.h"
 #include "DriveCtrl_Cfg.h"
+#include "SafetyMgr_Cfg.h"
 
 
 /* n번(10ms 단위) 실행 */
@@ -218,6 +219,57 @@ static void test_reverse_estop_immediate_stop(void)
 }
 
 
+/* 앞 거리 dist에서 speed·steer 명령이 자리 잡은 뒤의 출력 확인 */
+static void assert_near(uint16 dist, sint8 speed, sint8 steer, sint8 left, sint8 right)
+{
+	fake_rte.safety = RTE_SAFETY_DRIVE;
+	fake_rte.distMm = dist;
+	fake_rte.cmd.speedPct = speed;
+	fake_rte.cmd.steeringPct = steer;
+	run(40u);
+	TEST_ASSERT_EQUAL_INT8(left, fake_rte.outMotor.leftPct);
+	TEST_ASSERT_EQUAL_INT8(right, fake_rte.outMotor.rightPct);
+}
+
+
+/* 전진 감속: 100mm는 그대로, 99mm부터 줄고, 50mm에서 가장 느림(30%). 정지 거리와 이어짐 */
+static void test_slow_down_by_distance(void)
+{
+	assert_near(100u, 50, 0, 50, 50);
+	assert_near(99u, 50, 0, 49, 49);
+	assert_near(75u, 50, 0, 40, 40);
+	assert_near(50u, 50, 0, 30, 30);
+	assert_near(20u, 80, 0, 30, 30);
+	TEST_ASSERT_EQUAL_UINT32(SAFETYMGR_STOP_DIST_MM, DRIVECTRL_SLOW_END_MM);
+}
+
+
+/* 좌우 같은 비율로 줄임: 60/20 → 30/10, 이미 30% 이하인 명령은 그대로 */
+static void test_slow_down_keeps_steering(void)
+{
+	assert_near(100u, 40, 40, 60, 20);
+	assert_near(50u, 40, 40, 30, 10);
+	assert_near(50u, 40, -40, 10, 30);
+	assert_near(50u, 25, 10, 30, 20);
+}
+
+
+/* 후진과 제자리 회전은 앞 거리와 무관 */
+static void test_slow_down_not_in_reverse_or_spin(void)
+{
+	assert_near(55u, -30, 0, -30, -30);
+	assert_near(55u, 5, 70, 40, -30);
+}
+
+
+/* 앞 거리를 못 읽으면 전진은 가장 느리게 */
+static void test_slow_down_unknown_distance(void)
+{
+	fake_rte.hasDist = FALSE;
+	assert_near(2000u, 50, 0, 30, 30);
+}
+
+
 /* 모터 드라이버 쓰기가 실패하면 고장 보고, 성공하면 해소 보고 */
 static void test_motor_driver_fault_report(void)
 {
@@ -247,6 +299,10 @@ int main(void)
 	RUN_TEST(test_forward_keeps_output_limit);
 	RUN_TEST(test_forward_to_reverse_ramp);
 	RUN_TEST(test_reverse_estop_immediate_stop);
+	RUN_TEST(test_slow_down_by_distance);
+	RUN_TEST(test_slow_down_keeps_steering);
+	RUN_TEST(test_slow_down_not_in_reverse_or_spin);
+	RUN_TEST(test_slow_down_unknown_distance);
 	RUN_TEST(test_motor_driver_fault_report);
 	return UNITY_END();
 }

@@ -286,7 +286,7 @@ static void test_direction_off_failure_blocks_on(void)
 {
 	(void)IoHwAb_SetMotorOutput(30, 30);
 	fake_pcaFailReg = 0x06u + (4u * 9u);
-	TEST_ASSERT_EQUAL_UINT8(E_NOT_OK, IoHwAb_SetMotorOutput(-30, 30));
+	(void)IoHwAb_SetMotorOutput(-30, 30);
 	TEST_ASSERT_EQUAL_UINT16(0u, pca_duty(10u));
 	TEST_ASSERT_EQUAL_UINT16(0u, pca_duty(0u));
 	TEST_ASSERT_FALSE(fake_bothDirOn);
@@ -337,19 +337,68 @@ static void test_periodic_refresh_rewrites_all(void)
 }
 
 
-/* I2C 실패는 E_NOT_OK, 복구 뒤 같은 값이라도 다시 씀 */
+/* 한 번 실패는 고장이 아니고, 복구되면 칩 설정(5회 + 확인 1회)과 모든 채널(10회)을 다시 씀 */
 static void test_failure_then_rewrite(void)
 {
 	uint32 before;
 
 	fake_pcaFail = TRUE;
-	TEST_ASSERT_EQUAL_UINT8(E_NOT_OK, IoHwAb_SetMotorOutput(20, 20));
+	TEST_ASSERT_EQUAL_UINT8(E_OK, IoHwAb_SetMotorOutput(20, 20));
 	fake_pcaFail = FALSE;
 	before = fake_pcaWriteCount;
 	TEST_ASSERT_EQUAL_UINT8(E_OK, IoHwAb_SetMotorOutput(20, 20));
-	TEST_ASSERT_EQUAL_UINT32(before + 10u, fake_pcaWriteCount);
+	TEST_ASSERT_EQUAL_UINT32(before + 16u, fake_pcaWriteCount);
 	assert_left(819u, 4095u, 0u, 819u, 0u);
 	assert_right(819u, 4095u, 0u, 819u, 0u);
+}
+
+
+/* 모터 드라이버 3회 연속 실패면 E_NOT_OK, 성공하면 바로 복구되고 횟수도 처음부터 */
+static void test_motor_fault_after_consecutive_failures(void)
+{
+	uint8 n;
+
+	for (n = 0u; n < 2u; n++) {
+		fake_pcaFail = TRUE;
+		TEST_ASSERT_EQUAL_UINT8(E_OK, IoHwAb_SetMotorOutput(20, 20));
+		TEST_ASSERT_EQUAL_UINT8(E_OK, IoHwAb_SetMotorOutput(20, 20));
+		TEST_ASSERT_EQUAL_UINT8(E_NOT_OK, IoHwAb_SetMotorOutput(20, 20));
+		TEST_ASSERT_EQUAL_UINT8(E_NOT_OK, IoHwAb_SetMotorOutput(0, 0));
+		fake_pcaFail = FALSE;
+		TEST_ASSERT_EQUAL_UINT8(E_OK, IoHwAb_SetMotorOutput(0, 0));
+	}
+}
+
+
+/* 실패한 정지 명령은 같은 0%라도 다음 호출에 다시 써서 실제로 멈춤 */
+static void test_failed_stop_is_retried(void)
+{
+	(void)IoHwAb_SetMotorOutput(30, 30);
+	fake_pcaFail = TRUE;
+	(void)IoHwAb_SetMotorOutput(0, 0);
+	assert_left(1228u, 4095u, 0u, 1228u, 0u);
+	fake_pcaFail = FALSE;
+	(void)IoHwAb_SetMotorOutput(0, 0);
+	assert_left(0u, 0u, 0u, 0u, 0u);
+	assert_right(0u, 0u, 0u, 0u, 0u);
+}
+
+
+/* 시작할 때 응답이 없던 칩: 계속 없으면 3회째 고장, 돌아오면 칩 설정부터 다시 함 */
+static void test_motor_init_failure(void)
+{
+	fake_pcaFail = TRUE;
+	IoHwAb_Init();
+	TEST_ASSERT_EQUAL_UINT8(E_OK, IoHwAb_SetMotorOutput(0, 0));
+	TEST_ASSERT_EQUAL_UINT8(E_NOT_OK, IoHwAb_SetMotorOutput(0, 0));
+
+	fake_pcaFail = FALSE;
+	fake_pca[0] = 0x11u;		// 전원을 다시 켠 칩: 잠자기 상태
+	fake_pca[PCA_PRESCALE] = 0x1Eu;
+	TEST_ASSERT_EQUAL_UINT8(E_OK, IoHwAb_SetMotorOutput(20, 20));
+	TEST_ASSERT_EQUAL_HEX8(0x20u, fake_pca[0]);
+	TEST_ASSERT_EQUAL_UINT8(IOHWAB_PCA9685_PRESCALE, fake_pca[PCA_PRESCALE]);
+	assert_left(819u, 4095u, 0u, 819u, 0u);
 }
 
 
@@ -371,6 +420,32 @@ static void test_ultrasonic_distance_and_fault(void)
 	fake_icuResult = ICU_RESULT_OK;
 	run(IOHWAB_ULTRASONIC_PERIOD_CYCLES);
 	TEST_ASSERT_EQUAL_UINT8(E_OK, IoHwAb_GetFrontDistanceMm(&mm));
+}
+
+
+/* 가까웠던(100mm 미만) 물체의 반사파가 사라져도 "멀다"가 되지 않고 다시 측정될 때까지 유지, 멀리서 사라지면 상한값 */
+static void test_ultrasonic_no_echo_near_object(void)
+{
+	uint16 mm = 0u;
+
+	fake_icuMm = 40u;
+	run(IOHWAB_ULTRASONIC_PERIOD_CYCLES);
+	fake_icuResult = ICU_RESULT_NO_ECHO;
+	fake_icuMm = ICU_DISTANCE_MAX_MM;
+	run(IOHWAB_ULTRASONIC_PERIOD_CYCLES * 5u);
+	TEST_ASSERT_EQUAL_UINT8(E_OK, IoHwAb_GetFrontDistanceMm(&mm));
+	TEST_ASSERT_EQUAL_UINT16(40u, mm);
+
+	fake_icuResult = ICU_RESULT_OK;
+	fake_icuMm = 100u;
+	run(IOHWAB_ULTRASONIC_PERIOD_CYCLES);
+	(void)IoHwAb_GetFrontDistanceMm(&mm);
+	TEST_ASSERT_EQUAL_UINT16(100u, mm);
+	fake_icuResult = ICU_RESULT_NO_ECHO;
+	fake_icuMm = ICU_DISTANCE_MAX_MM;
+	run(IOHWAB_ULTRASONIC_PERIOD_CYCLES);
+	(void)IoHwAb_GetFrontDistanceMm(&mm);
+	TEST_ASSERT_EQUAL_UINT16(ICU_DISTANCE_MAX_MM, mm);
 }
 
 
@@ -433,7 +508,11 @@ int main(void)
 	RUN_TEST(test_write_only_on_change);
 	RUN_TEST(test_periodic_refresh_rewrites_all);
 	RUN_TEST(test_failure_then_rewrite);
+	RUN_TEST(test_motor_fault_after_consecutive_failures);
+	RUN_TEST(test_failed_stop_is_retried);
+	RUN_TEST(test_motor_init_failure);
 	RUN_TEST(test_ultrasonic_distance_and_fault);
+	RUN_TEST(test_ultrasonic_no_echo_near_object);
 	RUN_TEST(test_imu_mount_angle_is_level);
 	RUN_TEST(test_imu_roll);
 	RUN_TEST(test_imu_pitch);

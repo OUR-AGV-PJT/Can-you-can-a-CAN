@@ -236,9 +236,9 @@ class Runner:
     def s2_obstacle(self):
         self.scenario = "S2 장애물 비상정지"
         self.drive_normal()
-        self.inject({"distance_mm": 100})
+        self.inject({"distance_mm": 40})
         t = self.wait_for(lambda: self.estop()["active"] == 1 and self.motor()["left"] == 0, 1.0)
-        self.check("거리 100mm → ESTOP·모터 0 (Jetson 처리 없음)", t is not None, f"{t:.0f}ms" if t else "")
+        self.check("거리 40mm → ESTOP·모터 0 (Jetson 처리 없음)", t is not None, f"{t:.0f}ms" if t else "")
         self.check("원인 OBSTACLE", self.estop()["cause"] == 1, ESTOP_CAUSE.get(self.estop()["cause"], "?"))
         t = self.wait_for(lambda: self.ecu()["state"] == 2, 0.3)
         self.check("ECU_STATUS SAFE_STOP (100ms 주기)", t is not None)

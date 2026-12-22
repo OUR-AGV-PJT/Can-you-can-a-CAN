@@ -4,6 +4,8 @@
 #include "SafetyMgr.h"
 #include "SafetyMgr_Cfg.h"
 
+#define CLEAR_RUNS	(SAFETYMGR_CLEAR_TIME_MS / SAFETYMGR_PERIOD_MS)	// 장애물 해소에 걸리는 호출 횟수
+
 
 /* n번(10ms 단위) 실행 */
 static void run(uint32 n)
@@ -108,7 +110,7 @@ static void test_no_heartbeat_at_boot_is_not_fault(void)
 }
 
 
-/* 장애물 경계값: 150mm는 주행 유지, 149mm는 ESTOP(장애물) */
+/* 장애물 경계값: 50mm는 주행 유지, 49mm는 ESTOP(장애물) */
 static void test_obstacle_boundary(void)
 {
 	go_drive();
@@ -123,11 +125,11 @@ static void test_obstacle_boundary(void)
 }
 
 
-/* 원인 해소 전에는 해제 명령(STOP)이 와도 복귀하지 않음, 15~20cm 사이도 해소가 아님 */
+/* 원인 해소 전에는 해제 명령(STOP)이 와도 복귀하지 않음, 5~7cm 사이도 해소가 아님 */
 static void test_no_release_before_cause_cleared(void)
 {
 	go_drive();
-	fake_rte.distMm = 100u;
+	fake_rte.distMm = 40u;
 	run(1u);
 	fake_rte.cmd.mode = RTE_DRIVEMODE_STOP;
 	run(5u);
@@ -139,11 +141,31 @@ static void test_no_release_before_cause_cleared(void)
 }
 
 
+/* 해소 거리(70mm)도 200ms 이어져야 해소, 멀다는 값이 한 번(60ms) 튀면 처음부터 다시 */
+static void test_obstacle_clear_needs_time(void)
+{
+	go_drive();
+	fake_rte.distMm = 40u;
+	run(1u);
+	fake_rte.cmd.mode = RTE_DRIVEMODE_STOP;
+	fake_rte.distMm = 2224u;
+	run(6u);
+	TEST_ASSERT_EQUAL_UINT8(RTE_SAFETY_ESTOP, fake_rte.outSafety);
+	fake_rte.distMm = 60u;
+	run(1u);
+	fake_rte.distMm = SAFETYMGR_CLEAR_DIST_MM;
+	run(CLEAR_RUNS - 1u);
+	TEST_ASSERT_EQUAL_UINT8(RTE_SAFETY_ESTOP, fake_rte.outSafety);
+	run(1u);
+	TEST_ASSERT_EQUAL_UINT8(RTE_SAFETY_READY, fake_rte.outSafety);
+}
+
+
 /* 원인이 해소돼도 Jetson이 계속 주행 명령을 보내면 임의 재출발하지 않음 */
 static void test_no_auto_restart(void)
 {
 	go_drive();
-	fake_rte.distMm = 100u;
+	fake_rte.distMm = 40u;
 	run(1u);
 	fake_rte.distMm = 2000u;
 	run(20u);
@@ -155,11 +177,11 @@ static void test_no_auto_restart(void)
 static void test_estop_release_and_resume(void)
 {
 	go_drive();
-	fake_rte.distMm = 100u;
+	fake_rte.distMm = 40u;
 	run(1u);
 	fake_rte.distMm = 2000u;
 	fake_rte.cmd.mode = RTE_DRIVEMODE_STOP;
-	run(1u);
+	run(CLEAR_RUNS);
 	TEST_ASSERT_EQUAL_UINT8(RTE_SAFETY_READY, fake_rte.outSafety);
 	TEST_ASSERT_FALSE(fake_rte.outEstop.active);
 
@@ -266,6 +288,7 @@ int main(void)
 	RUN_TEST(test_no_heartbeat_at_boot_is_not_fault);
 	RUN_TEST(test_obstacle_boundary);
 	RUN_TEST(test_no_release_before_cause_cleared);
+	RUN_TEST(test_obstacle_clear_needs_time);
 	RUN_TEST(test_no_auto_restart);
 	RUN_TEST(test_estop_release_and_resume);
 	RUN_TEST(test_heartbeat_recovery);

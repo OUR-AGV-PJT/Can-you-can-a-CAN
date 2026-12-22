@@ -304,7 +304,7 @@ def main():
                      "0이 아닌 지속 명령 없음 — 카메라에 테이프가 안 보임? (Controller 상태: {})".format(states))
 
         print("== 3. 장애물 주입")
-        sim.inject({"distance_mm": 100})
+        sim.inject({"distance_mm": 40})
         t = gw.wait_for(lambda s: s.estop() == (True, EstopCause.OBSTACLE), 1.0)
         res.check("ecu_sim 비상정지 (OBSTACLE)", t is not None, "{:.0f}ms".format(t * 1000) if t else "")
         b0 = blocked_frames

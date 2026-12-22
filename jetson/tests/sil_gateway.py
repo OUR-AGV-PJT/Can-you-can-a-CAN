@@ -7,7 +7,7 @@ firmware/Test/sil/scenario.py가 Jetson을 흉내 낸 것과 달리, 여기서�
 시나리오
   G1 부팅·정상 주행     : STM32 연결 감지, 선 가운데 → 모터 40/40, 선 오른쪽 → 왼쪽 모터가 더 빠름
   G2 정지 표지판        : 3프레임 인식 → STOP_REQUEST → ESTOP(STOP_REQUEST) → 1초 뒤 스스로 해제·재출발
-  G3 장애물             : 거리 100mm → ESTOP(OBSTACLE) 콜백, 원인 해소만으로는 재출발 안 함 → 운용자 해제
+  G3 장애물             : 거리 40mm → ESTOP(OBSTACLE) 콜백, 원인 해소만으로는 재출발 안 함 → 운용자 해제
   G4 판단 루프 멈춤     : 게이트웨이가 0.3초 뒤 출력 0·DEGRADED 송신 → 모터 0 (비상정지 아님) → 판단 재개 시 복귀
   G4b 판단 멈춤 중 장애물: 비상정지 → 원인 해소 → 판단이 멈춘 동안에는 저절로 풀리지 않음
   G5 하트비트 단절      : 게이트웨이 송신 중단 → ESTOP(HEARTBEAT_TIMEOUT) → 송신 재개 + 운용자 해제
@@ -162,9 +162,9 @@ class Runner(object):
         self.scenario = "G3 장애물"
         self.wait(self.motors(40), 1.0)
         n0 = len(self.events)
-        self.sim.inject({"distance_mm": 100})
+        self.sim.inject({"distance_mm": 40})
         t = self.wait(lambda s: s.estop() == (True, EstopCause.OBSTACLE) and s.motor() == (0, 0), 1.0)
-        self.check("거리 100mm → ESTOP(OBSTACLE)·모터 0 (STM32 단독)", t is not None, self.ms(t))
+        self.check("거리 40mm → ESTOP(OBSTACLE)·모터 0 (STM32 단독)", t is not None, self.ms(t))
         time.sleep(0.05)
         self.check("on_estop 콜백", ("estop", True, EstopCause.OBSTACLE) in self.events[n0:])
         self.sim.inject({"distance_mm": 2000})
@@ -192,7 +192,7 @@ class Runner(object):
                    and self.gw.state.ecu_state() == EcuState.NORMAL)
         self.check("명령 시간 초과 1회 기록", self.gw.tx_stats.cmd_timeouts == timeouts0 + 1)
         # 판단이 멈춘 동안 장애물 비상정지 → 원인 해소: 게이트웨이가 STOP을 보내지 않으므로 그대로 유지돼야 함
-        self.sim.inject({"distance_mm": 100})
+        self.sim.inject({"distance_mm": 40})
         self.wait(lambda s: s.estop() == (True, EstopCause.OBSTACLE), 1.0)
         self.sim.inject({"distance_mm": 2000})
         time.sleep(0.6)

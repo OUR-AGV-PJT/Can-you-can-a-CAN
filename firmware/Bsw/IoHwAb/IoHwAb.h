@@ -26,7 +26,7 @@ void IoHwAb_Init(void);
 void IoHwAb_MainFunction(void);
 
 
-/* 좌우 모터 출력 (-100 ~ 100 %, 0은 정지·브레이크), 값이 바뀔 때만 I2C로 씀 */
+/* 좌우 모터 출력 (-100 ~ 100 %, 0은 정지·브레이크), 값이 바뀔 때만 I2C로 씀, E_NOT_OK: 3회 연속 쓰기 실패 */
 Std_ReturnType IoHwAb_SetMotorOutput(sint8 leftPct, sint8 rightPct);
 
 

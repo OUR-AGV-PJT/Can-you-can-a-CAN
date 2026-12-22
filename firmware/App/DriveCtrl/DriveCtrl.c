@@ -44,6 +44,32 @@ static void drive_target_from_cmd(const Rte_DriveCmdType *cmd, sint16 *left, sin
 }
 
 
+/* 앞 물체가 가까우면 전진 출력을 줄임 (10cm에서 그대로, 5cm로 갈수록 빠른 쪽 바퀴가 30%까지)
+ * 좌우를 같은 비율로 줄여 도는 정도를 유지. 후진과 제자리 회전(한쪽이라도 뒤로 도는 경우)은 줄이지 않음 */
+static void drive_slow_near_obstacle(sint16 *left, sint16 *right)
+{
+	uint16 dist;
+	sint32 fast = (*left > *right) ? *left : *right;
+	sint32 limit;
+
+	if ((*left < 0) || (*right < 0) || (fast <= DRIVECTRL_SLOW_MIN_PCT)) {
+		return;
+	}
+
+	/* 거리를 모르면 가장 느리게 (초음파 고장 정지는 SafetyMgr가 처리) */
+	if ((Rte_Read_FrontDistanceMm(&dist) != E_OK) || (dist < DRIVECTRL_SLOW_END_MM)) {
+		dist = DRIVECTRL_SLOW_END_MM;
+	}
+	if (dist >= DRIVECTRL_SLOW_START_MM) {
+		return;
+	}
+	limit = DRIVECTRL_SLOW_MIN_PCT + (((fast - DRIVECTRL_SLOW_MIN_PCT) * (sint32)(dist - DRIVECTRL_SLOW_END_MM))
+		/ (sint32)(DRIVECTRL_SLOW_START_MM - DRIVECTRL_SLOW_END_MM));
+	*left = (sint16)((*left * limit) / fast);
+	*right = (sint16)((*right * limit) / fast);
+}
+
+
 /* 출력 0으로 시작 */
 void DriveCtrl_Init(void)
 {
@@ -67,6 +93,7 @@ void DriveCtrl_Run10ms(void)
 	if (state == RTE_SAFETY_DRIVE) {
 		if (Rte_Read_DriveCmd(&cmd) == E_OK) {
 			drive_target_from_cmd(&cmd, &targetLeft, &targetRight);
+			drive_slow_near_obstacle(&targetLeft, &targetRight);
 		}
 		drive_leftPct = drive_ramp(drive_leftPct, targetLeft);
 		drive_rightPct = drive_ramp(drive_rightPct, targetRight);

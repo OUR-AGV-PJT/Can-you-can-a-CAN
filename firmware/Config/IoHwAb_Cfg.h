@@ -36,6 +36,7 @@
 
 /* 초음파 HC-SR04: 다음 측정까지 60ms 이상 필요 */
 #define IOHWAB_ULTRASONIC_PERIOD_CYCLES	(6u)	// 10ms x 6 = 60ms마다 측정
+#define IOHWAB_ULTRASONIC_NEAR_MM		(100u)	// 직전 거리가 이보다 가까웠는데 반사파가 없으면 직전 값 유지
 
 /* 센서 고장 판단: 연속 실패 횟수 */
 #define IOHWAB_FAULT_CONFIRM_COUNT		(3u)

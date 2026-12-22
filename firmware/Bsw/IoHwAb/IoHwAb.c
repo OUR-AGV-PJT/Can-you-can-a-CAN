@@ -33,6 +33,7 @@ static const iohwab_MotorCfgType iohwab_motorCfg[2] = {
 static sint8 iohwab_appliedPct[2];
 
 static boolean iohwab_motorValid;		// 적용값이 실제 칩 상태와 같은지 (오류 뒤 FALSE → 다시 씀)
+static uint8 iohwab_motorFailCount;		// 모터 쓰기 연속 실패 횟수 (0이 아니면 다음에 칩 설정부터 다시)
 static uint8 iohwab_refreshCount;		// 같은 값 재전송까지 남은 횟수
 static uint8 iohwab_ultraCycle;			// 초음파 측정 간격 계산
 static uint8 iohwab_ultraFailCount;		// 초음파 연속 고장 횟수
@@ -119,7 +120,11 @@ static void iohwab_ultrasonic_step(void)
 	}
 	else {
 		iohwab_ultraFailCount = 0u;
-		iohwab_distanceMm = mm;
+
+		/* 물체가 너무 가까우면 반사파를 못 받아 "멀다"로 나올 수 있으므로, 가까웠던 거리는 다시 측정될 때까지 유지 */
+		if ((result == ICU_RESULT_OK) || (iohwab_distanceMm >= IOHWAB_ULTRASONIC_NEAR_MM)) {
+			iohwab_distanceMm = mm;
+		}
 	}
 }
 
@@ -181,8 +186,12 @@ void IoHwAb_Init(void)
 	iohwab_appliedPct[0] = 0;
 	iohwab_appliedPct[1] = 0;
 	iohwab_motorValid = FALSE;
+	iohwab_motorFailCount = 0u;
 	if (Pca9685_Init(IOHWAB_PCA9685_ADDR, IOHWAB_PCA9685_PRESCALE) == E_OK) {
-		iohwab_motorValid = (IoHwAb_SetMotorOutput(0, 0) == E_OK) ? TRUE : FALSE;
+		(void)IoHwAb_SetMotorOutput(0, 0);
+	}
+	else {
+		iohwab_motorFailCount = 1u;		// 첫 출력 때 칩 설정부터 다시
 	}
 	iohwab_refreshCount = IOHWAB_MOTOR_REFRESH_CYCLES;
 
@@ -205,12 +214,24 @@ void IoHwAb_MainFunction(void)
 }
 
 
-/* 좌우 모터 출력, 값이 바뀌었거나 재전송 시점이면 I2C로 씀 */
+/* 쓰기 실패 뒤 복구: 모두 끄고, 전원이 끊겼다 돌아온 칩일 수 있어 설정도 다시 함 */
+static Std_ReturnType iohwab_motor_recover(void)
+{
+	/* 응답이 없으면 한 번만 써 보고 끝내서 10ms 태스크가 밀리지 않게 함 */
+	if (Pca9685_AllOff(IOHWAB_PCA9685_ADDR) != E_OK) {
+		return E_NOT_OK;
+	}
+	return Pca9685_Init(IOHWAB_PCA9685_ADDR, IOHWAB_PCA9685_PRESCALE);
+}
+
+
+/* 좌우 모터 출력, 값이 바뀌었거나 재전송 시점이면 I2C로 씀 (3회 연속 실패면 E_NOT_OK) */
 Std_ReturnType IoHwAb_SetMotorOutput(sint8 leftPct, sint8 rightPct)
 {
 	// pct[i] : 0 왼쪽, 1 오른쪽 요청 출력
 	sint8 pct[2] = { iohwab_clamp(leftPct), iohwab_clamp(rightPct) };
 	Std_ReturnType ret = E_OK;
+	boolean recovered = TRUE;		// 이번에 채널을 써도 되는지
 	boolean writeAll;
 	uint8 i;
 
@@ -223,7 +244,11 @@ Std_ReturnType IoHwAb_SetMotorOutput(sint8 leftPct, sint8 rightPct)
 		iohwab_motorValid = FALSE;
 		iohwab_refreshCount = IOHWAB_MOTOR_REFRESH_CYCLES;
 	}
-	for (i = 0u; i < 2u; i++) {
+	if (iohwab_motorFailCount > 0u) {
+		ret = iohwab_motor_recover();
+		recovered = (ret == E_OK) ? TRUE : FALSE;
+	}
+	for (i = 0u; (i < 2u) && (recovered == TRUE); i++) {
 		if ((iohwab_motorValid == FALSE) || (pct[i] != iohwab_appliedPct[i])) {
 			/* 방향 채널은 방향이 바뀌거나 전체를 다시 쓸 때만 씀 */
 			writeAll = ((iohwab_motorValid == FALSE)
@@ -238,7 +263,18 @@ Std_ReturnType IoHwAb_SetMotorOutput(sint8 leftPct, sint8 rightPct)
 	iohwab_motorValid = (ret == E_OK) ? TRUE : FALSE;
 	iohwab_appliedPct[0] = pct[0];
 	iohwab_appliedPct[1] = pct[1];
-	return ret;
+
+	/* 순간적인 접촉 불량은 다음 주기에 복구, 연속 실패만 고장으로 알림 */
+	if (ret == E_OK) {
+		iohwab_motorFailCount = 0u;
+	}
+	else if (iohwab_motorFailCount < IOHWAB_FAULT_CONFIRM_COUNT) {
+		iohwab_motorFailCount++;
+	}
+	else {
+		/* 이미 고장 확정 */
+	}
+	return (iohwab_motorFailCount >= IOHWAB_FAULT_CONFIRM_COUNT) ? E_NOT_OK : E_OK;
 }
 
 
