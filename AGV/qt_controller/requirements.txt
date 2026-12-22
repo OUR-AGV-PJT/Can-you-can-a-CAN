@@ -1,3 +1,4 @@
 PySide6
 pytz
 firebase-admin
+paho-mqtt

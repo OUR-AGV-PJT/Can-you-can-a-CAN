@@ -37,6 +37,9 @@ KEY_PATH = os.environ.get("FIREBASE_KEY", os.path.join(HERE, "ssafy_embedded.jso
 OLLAMA_URL = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434")
 LLM_MODEL = os.environ.get("LLM_MODEL", "agv-qwen3")
 HISTORY = 15
+# 차량 상태를 받을 MQTT 브로커 "주소[:포트]". 비워 두면 받지 않습니다.
+SAYPARK_BROKER = os.environ.get("SAYPARK_BROKER", "")
+NAV_TOPIC = "saypark/nav/status"
 
 # 파스텔 디자인 (Figma 파일 "PJT13 Qt Remote Controller - Pastel"의 색을 그대로 옮겼습니다)
 UI_FONTS = ["Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", "Segoe UI", "DejaVu Sans"]
@@ -214,6 +217,59 @@ class LlmThread(QThread):
             self.finished_signal.emit(self.prompt, text)
         except Exception as error:
             self.finished_signal.emit(self.prompt, "ERROR: {}".format(error))
+
+
+# 차량 상태 수신용 스레드 (Jetson → MQTT saypark/nav/status). 읽기만 하고 명령은 보내지 않습니다.
+class SensingThread(QThread):
+    sensing_signal = Signal(str)
+
+    def __init__(self, host, port):
+        super().__init__()
+        self.host, self.port = host, port
+        self.running = True
+        self.last = 0.0
+
+    def run(self):
+        import paho.mqtt.client as mqtt
+        try:                                # paho-mqtt 2.x
+            client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION1)
+        except AttributeError:              # paho-mqtt 1.x
+            client = mqtt.Client()
+        client.on_connect = lambda c, u, f, rc: c.subscribe(NAV_TOPIC)
+        client.on_message = self.on_message
+        client.connect_async(self.host, self.port, 10)
+        client.loop_start()
+        while self.running:
+            time.sleep(0.1)
+        client.disconnect()
+        client.loop_stop()
+
+    # 100ms마다 오지만 표에는 1초에 한 줄만 표시
+    def on_message(self, client, userdata, message):
+        if time.monotonic() - self.last < 1.0:
+            return
+        try:
+            text = sensingText(json.loads(message.payload.decode("utf-8")))
+        except (ValueError, AttributeError, KeyError):
+            return
+        self.last = time.monotonic()
+        self.sensing_signal.emit(text)
+
+    def stop(self):
+        self.running = False
+
+
+# NAV_STATUS를 sensingTable 한 줄로 바꿈
+def sensingText(msg):
+    sensors = msg.get("sensors") or {}
+    parts = [msg["state"]]
+    if msg.get("estop"):
+        parts.append("ESTOP " + str(msg.get("estop_cause")))
+    if sensors.get("front_mm") is not None:
+        parts.append("{}mm".format(sensors["front_mm"]))
+    if sensors.get("motor_left") is not None:
+        parts.append("L{} R{}%".format(sensors["motor_left"], sensors.get("motor_right")))
+    return " ".join(parts)
 
 
 class MainWindow(QMainWindow):
@@ -415,11 +471,20 @@ class MainWindow(QMainWindow):
             # 업로드 스레드 시작
             self.fs_thread.start()
 
+            # 차량 상태 수신 Thread
+            if SAYPARK_BROKER:
+                host, _, port = SAYPARK_BROKER.partition(":")
+                self.sensing_thread = SensingThread(host, int(port or 1883))
+                self.sensing_thread.sensing_signal.connect(self.addSensing)
+                self.sensing_thread.start()
+
         elif self.ui.startBtn.text() == "STOP":
             print("STOP")
             self.setRunning(False)
             # Thread 정지
             self.update_thread.stop()
+            if hasattr(self, "sensing_thread"):
+                self.sensing_thread.stop()
             # 업로드도 정지 (큐에 남은 요청은 마저 처리하고 종료)
             self.fs_thread.stop()
 
@@ -429,6 +494,10 @@ class MainWindow(QMainWindow):
             self.update_thread.stop()
             self.update_thread.quit()
             self.update_thread.wait()
+
+        if hasattr(self, "sensing_thread"):
+            self.sensing_thread.stop()
+            self.sensing_thread.wait()
 
         # Firestore thread 종료
         if hasattr(self, "fs_thread"):

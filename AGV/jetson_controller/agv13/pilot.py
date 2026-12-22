@@ -3,8 +3,8 @@
 추론 방식
 - model : RoadNet 예측(x, y, 확신도)만 사용
 - opencv: OpenCV 테이프 검출 x만 사용
-- hybrid: 모델 예측과 테이프 위치가 tape_agreement 안에서 일치하면 모델 값을,
-          어긋나면 테이프 위치를 사용합니다. 둘 다 없으면 정지합니다.
+- hybrid: 모델이 확신하고(confidence 이상) 테이프 위치와 tape_agreement 안에서 일치할 때만
+          모델 값으로 주행합니다. 하나라도 아니면 정지합니다.
 """
 import math
 
@@ -44,10 +44,10 @@ class Pilot(object):
         elif method == "opencv" and tape_x is not None:
             target, self.source = (tape_x, OPENCV_Y), "opencv"
         elif method == "hybrid":
+            # 모델이 확신하고 테이프 위치와도 맞을 때만 주행합니다 (2026-12-21 변경).
+            # 예전에는 둘이 어긋나면 테이프 값으로 계속 갔는데, 매트 밖 카펫 경계를 선으로 착각해 길을 벗어났습니다.
             if model_ok and tape_x is not None and abs(tape_x - pred[0]) < cfg["tape_agreement"]:
                 target, self.source = (pred[0], pred[1]), "model"
-            elif tape_x is not None:
-                target, self.source = (tape_x, OPENCV_Y), "opencv"
         if target is None:
             self.good = 0
             self.state = "LOST" if self.state != "WAITING" else "WAITING"
