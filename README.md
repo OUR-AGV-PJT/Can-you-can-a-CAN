@@ -52,33 +52,36 @@
 | 4. 원격 제어기 | Jetson JupyterLab 제어기, Pi 5 Qt 리모컨(버튼 명령을 Firestore에 기록) | Jetson 26/26, Qt 15/15 |
 | 5. SayPark | Pi 5 명령 해석·칸 인식·음성, Jetson 후진 주차 판단 | 가상 환경 시험 60/60 |
 | 6. 실차 연결 | CAN·I2C 배선, STM32를 거친 모터 구동, 길 영역 인식 AI | 150초 동안 두 바퀴 가까이 주행, 방지턱 4회 통과 |
-| 7. 주차·웹 | 후방 카메라로 칸 찾기, 웹 명령 연결 | 초록 칸 발견까지 확인. **나란히 주차하기는 아직 성공하지 못함** |
+| 7. 주차·웹 | 후방 카메라로 칸 찾기, 웹 명령 연결 | 웹 명령으로 빨간 칸, 직접 보낸 명령으로 보라 칸 가운데 주차 성공 |
 
 ### 실차에서 고친 주요 문제
 
 - **차가 움직이지 않음**: 펌웨어가 모터 드라이버 채널 일부만 사용 → 8~13번 채널 추가
 - **상태 메시지 0x300이 나오지 않음**: CAN 송신 자리가 차면 버림 → 다음 주기에 다시 전송
 - **커브와 카펫에서 길을 잘못 봄**: 점 하나로 학습 → 길 영역 전체를 라벨링해 위치 오차 0.143 → 0.030
-- **비스듬한 주차**: 칸의 방향을 계산하지 않음 → 칸 위치·각도 계산 추가, 실차 성공 전
+- **비스듬한 주차**: 칸 위치·각도 계산으로 해결하지 못함 → 방향을 맞춘 뒤 색이 안 보일 때까지 후진하는 방식으로 변경, 보라·빨간 칸에서 성공
+- **저녁 조명에서 길을 놓침**: 밝기·그림자를 바꾼 사진을 더해 길 인식 모델을 다시 학습
+- **주행 중 갑자기 멈춤**: 초음파 센서 신호가 끊겨 STM32가 잠김 → 선을 고치고, 멈춘 이유를 웹에 표시
 
 ### 현재 상태 (2026-12-22)
 
 | 기능 | 상태 | main 브랜치 |
 |---|---|---|
 | 모터 채널, CAN 재전송, IMU 각도 보정 | 실차 확인 | 있음 |
-| 장애물 10cm 감속·5cm 정지 | 실차 1회 확인 | 병합 전. main은 15cm에서 정지 |
-| 모터 드라이버 3회 연속 실패 시 고장 판정 | 단위 시험, 보드 확인 | 병합 전 |
-| 길 영역 인식 AI, 방지턱 재시도 | 실차 확인 | 없음 |
-| 칸 위치·각도 계산과 나란히 주차 | 진행 중 | 없음 |
-| 여섯 색 칸 인식 AI | 학습 진행 중 | 없음. main은 5색 색 규칙 |
-| 웹 명령 → Pi 5 | 정지 명령 전달 확인, 차와 연결 전 | 병합 전. 웹은 별도 폴더 |
+| 장애물 10cm 감속·5cm 정지 | 실차 1회 확인 | 있음 |
+| 모터 드라이버 3회 연속 실패 시 고장 판정 | 단위 시험, 보드 확인 | 있음 |
+| 길 영역 인식 AI, 방지턱 재시도 | 실차 확인 | 있음 |
+| 색 칸 후진 주차 | 빨강·보라 실차 성공. 주황·노랑은 시험 전, 초록·파랑은 수정 필요 | 있음 |
+| 여섯 색 칸 인식 AI | 빨강·보라 칸으로 실차 확인 | 있음 |
+| 웹 명령으로 주행·주차 | 빨간 칸 실차 1회 성공 | 있음. 웹은 별도 저장소 |
+| 주행 기록을 Firebase에 저장하고 웹에 표시 | 실차 확인 | 있음. 웹은 별도 저장소 |
 | Qt 버튼으로 차 움직이기 | 구현 전 | 없음 |
 
 ### 자세한 자료
 
 - 구현과 결과: [구현 과정](docs/record/02_implementation/README.md), [기능 개선](docs/record/03_improvement/README.md), [시험 결과](docs/record/04_results/README.md)
 - 실차: [실차 주행·주차 과정](docs/record/05_vehicle/README.md), [대화 순서](docs/record/05_vehicle/conversation.md)
-- 코드별 실행 방법: [jetson](jetson/README.md), [jetson/saypark](jetson/saypark/README.md), [raspberrypi5](raspberrypi5/README.md), [AGV](AGV/README.md)
+- 코드별 실행 방법: [실차 Jetson](jetson/vehicle/README.md), [실차 Pi 5](raspberrypi5/vehicle/README.md), [jetson](jetson/README.md), [jetson/saypark](jetson/saypark/README.md), [raspberrypi5](raspberrypi5/README.md), [AGV](AGV/README.md)
 
 ## 6. 아키텍처
 
@@ -93,7 +96,7 @@
 - **Jetson Nano**: 앞 카메라로 길 따라 주행, 주차 순서 관리
 - **STM32**: 모터 구동. 장애물이나 통신 끊김이 있으면 스스로 정지
 - **통신**: Pi 5 ↔ Jetson은 Wi-Fi(MQTT), Jetson ↔ STM32는 CAN 500kbit/s
-- 그림의 10cm 감속·5cm 정지, 모터 3회 실패 판정, `web_bridge.py`는 아직 main에 병합하지 않았습니다.
+- 그림은 12-22 오후 3시 기준이라 웹 명령 주행, 칸 인식 AI, 주행 기록 저장이 완료로 표시되지 않았습니다.
 - 확대용: [SVG](docs/architecture/agv_architecture.svg)
 
 ### 6.2 애플리케이션 아키텍처
@@ -107,7 +110,7 @@
 - **Pi 5**: `command`(명령 해석), `vision`(칸 인식), `voice`(음성), `app`(전체 관리), `mqtt_link`(통신)
 - **웹**: 화면 → 저장소(store) → Firestore 순서로 명령을 저장하고 상태를 구독
 - **Qt**: 버튼 명령을 Firestore에 기록. 차로 보내는 기능은 구현 전
-- 이름 뒤 별표(*)는 main에 아직 없는 코드입니다.
+- 이름 뒤 별표(*)는 그림을 그릴 때 main에 없던 코드입니다.
 - 확대용: [SVG](docs/architecture/app_architecture.svg), 그림 생성: [make_app.py](docs/architecture/make_app.py)
 
 ## 7. 추후 개선 사항
