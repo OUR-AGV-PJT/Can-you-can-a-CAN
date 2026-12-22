@@ -30,8 +30,9 @@ typedef struct {
 /* 송신 메시지 한 종류의 일정 */
 typedef struct {
 	uint32	periodMs;		// 송신 주기
-	uint32	elapsedMs;		// 마지막 송신 후 경과 시간
+	uint32	elapsedMs;		// 마지막으로 주기가 된 뒤 경과 시간
 	uint8	counter;		// 다음에 실을 롤링 카운터
+	boolean	pending;		// 주기가 됐는데 아직 못 보냈는지
 } com_TxStateType;
 
 // com_rxQueue[i] : 인터럽트가 넣고 Com_MainFunctionRx가 꺼내는 수신 프레임 (원형 대기열)
@@ -79,6 +80,7 @@ static void com_tx_sched_reset(com_TxStateType *sched, uint32 periodMs)
 	sched->periodMs = periodMs;
 	sched->elapsedMs = periodMs;
 	sched->counter = 0u;
+	sched->pending = FALSE;
 }
 
 
@@ -186,26 +188,31 @@ static void com_rx_dispatch(const com_RxFrameType *frame)
 }
 
 
-/* 일정이 됐는지 확인하고 경과 시간을 진행 */
+/* 보낼 차례인지 확인하고 경과 시간을 진행 (못 보낸 메시지는 다음 호출에도 차례) */
 static boolean com_tx_is_due(com_TxStateType *sched)
 {
 	sched->elapsedMs += COM_MAINFUNCTION_PERIOD_MS;
 
-	/* 주기에 도달하면 경과 시간을 비우고 송신 */
+	/* 경과 시간은 송신 성공과 관계없이 주기마다 비워서, 늦게 보내도 다음 주기가 밀리지 않음 */
 	if (sched->elapsedMs >= sched->periodMs) {
 		sched->elapsedMs = 0u;
-		return TRUE;
+		sched->pending = TRUE;
 	}
-	return FALSE;
+	return sched->pending;
 }
 
 
-/* 포장된 데이터를 Can으로 보내고, 성공하면 롤링 카운터를 올림 */
+/*
+ * 포장된 데이터를 Can으로 보내고, 성공하면 롤링 카운터를 올림
+ * 실패하면(bxCAN 송신 메일박스 3개가 모두 참) 대기 상태로 남겨 다음 10ms 호출에서 다시 보냄
+ */
 static void com_tx_send(Can_IdType id, const uint8 *data, int length, com_TxStateType *sched)
 {
 	Can_PduType pdu;
 
+	/* 포장 실패는 다시 해도 같으므로 버림 */
 	if (length < 0) {
+		sched->pending = FALSE;
 		return;
 	}
 	pdu.id = id;
@@ -213,6 +220,7 @@ static void com_tx_send(Can_IdType id, const uint8 *data, int length, com_TxStat
 	pdu.sdu = data;
 	if (Can_Write(&pdu) == E_OK) {
 		sched->counter = (uint8)((sched->counter + 1u) & COM_COUNTER_MASK);
+		sched->pending = FALSE;
 	}
 }
 

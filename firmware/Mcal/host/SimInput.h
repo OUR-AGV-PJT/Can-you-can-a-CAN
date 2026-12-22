@@ -7,8 +7,8 @@
  * 이름                기본값   뜻
  * distance_mm         2000     초음파 거리 (4000 초과면 반사파 없음)
  * ultrasonic_fail     0        1: 초음파 고장 (Echo 없음)
- * roll_deci           0        롤 (0.1 deg)
- * pitch_deci          0        피치 (0.1 deg)
+ * roll_deci           0        차체 롤 (0.1 deg)
+ * pitch_deci          0        차체 피치 (0.1 deg)
  * accel_scale_pct     100      가속도 크기 (%), 300이면 3g → 충격
  * imu_fail            0        1: MPU-6050 응답 없음
  * motor_drv_fail      0        1: PCA9685 응답 없음
