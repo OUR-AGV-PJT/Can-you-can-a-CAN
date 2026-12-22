@@ -95,3 +95,41 @@ def test_prefer_goal_color_over_larger_other_color():
     obs = det.detect(img, prefer="orange")
     assert obs.color == "orange" and obs.slot == 5
     assert det.detect(patch(floor(), "blue", 240, 300, 400, 420), prefer="orange").color == "blue"
+
+
+# ---------------------------------------------------------------- AI 모델 칸 인식
+def classes(*boxes):
+    from saypark_pi import slotnet
+    out = np.zeros((480, 640), np.uint8)
+    for color, x0, y0, x1, y1 in boxes:
+        out[y0:y1, x0:x1] = slotnet.CLASSES.index(color)
+    return out
+
+
+def model_detector(*boxes, **kw):
+    from saypark_pi.vision import ModelSlotDetector
+    return ModelSlotDetector(net=lambda frame: classes(*boxes), **kw)
+
+
+@pytest.mark.parametrize("color, slot", [("red", 1), ("blue", 2), ("green", 3), ("yellow", 4), ("orange", 5),
+                                         ("purple", 6)])
+def test_model_each_color_maps_to_slot(color, slot):
+    obs = model_detector((color, 240, 300, 400, 420)).detect(floor())
+    assert obs.detected and obs.color == color and obs.slot == slot
+    assert abs(obs.offset) < 0.01 and obs.near == pytest.approx(420 / 480) and obs.confidence > 0.7
+
+
+def test_model_prefers_goal_color_and_drops_small_blobs():
+    det = model_detector(("green", 0, 200, 300, 480), ("purple", 420, 300, 520, 400))
+    assert det.detect(floor()).color == "green"
+    assert det.detect(floor(), prefer="purple").color == "purple"
+    assert not model_detector(("red", 10, 10, 30, 30)).detect(floor()).detected
+
+
+def test_model_file_loads_and_matches_color_list():
+    from saypark_pi import protocol, slotnet
+    from saypark_pi.vision import DEFAULT_SLOT_COLORS
+    assert slotnet.CLASSES == ("background",) + protocol.COLORS
+    assert set(DEFAULT_SLOT_COLORS.values()) == set(protocol.COLORS)
+    out = slotnet.SlotNet()(floor())
+    assert out.shape == (480, 640) and out.max() < len(slotnet.CLASSES)

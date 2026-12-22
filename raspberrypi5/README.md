@@ -8,8 +8,10 @@ SayPark(말하는 대로) 확장에서 Raspberry Pi 5에 들어가는 코드입�
 | `saypark_pi/mqtt_link.py` | MQTT 연결(paho 1.x·2.x 공통), 시험용 LocalBus. Jetson과 같은 파일 | #92 |
 | `saypark_pi/command.py` | 문장 → 명령: 키워드 정지, 규칙 해석(색 목표·칸 번호·피할 색), Ollama(agv-qwen3) 해석, 형식 검사 | #103, #107, #112 |
 | `saypark_pi/voice.py` | 녹음(arecord), STT(whisper.cpp), 키보드 입력(깨진 한글 처리), TTS(espeak-ng), 안내 문장 | #100, #111, #116 |
-| `saypark_pi/vision.py` | 뒤 카메라 색 칸 인식(OpenCV HSV, 빨강·주황·노랑·초록·파랑, 목표 색 우선) | #118, #122 |
+| `saypark_pi/vision.py` | 뒤 카메라 색 칸 인식(AI 모델, 빨강·주황·노랑·초록·파랑·보라, 목표 색 우선). 예전 HSV 방식도 남아 있음 | #118, #122 |
+| `saypark_pi/slotnet.py`, `slotnet.json`, `slotnet.onnx` | 칸을 색별로 나누는 분할 모델과 색 목록. 색 목록은 `protocol.COLORS`와 같아야 함 | #122 |
 | `saypark_pi/app.py` | 노드 본체: 하트비트·비전 100ms, 음성 명령 처리, NAV_STATUS 안내 | #120 |
+| `saypark_pi/web_bridge.py` | 웹 명령 받기(Firestore `commandTable`), 센서값 올리기(`sensingTable`) | |
 | `saypark_pi/__main__.py` | 명령줄 (`run`, `parse`, `detect`, `say`) | |
 | `tests/` | 단위 시험 146개 (하드웨어·네트워크 불필요) | |
 
@@ -21,7 +23,7 @@ SayPark(말하는 대로) 확장에서 Raspberry Pi 5에 들어가는 코드입�
 flowchart LR
     MIC["I2S 마이크"] -- "arecord<br>(push-to-talk)" --> STT["STT<br>whisper.cpp"]
     STT --> CMD["명령 해석<br>키워드 → 규칙 → agv-qwen3"]
-    CAM["Pi 카메라 (CSI)<br>차량 뒤, 뒤쪽 바닥"] --> VIS["색 칸 인식<br>OpenCV HSV 5색"]
+    CAM["Pi 카메라 (CSI)<br>차량 뒤, 뒤쪽 바닥"] --> VIS["색 칸 인식<br>AI 모델 6색"]
     CMD -- "NAV_GOAL · PI_STOP" --> MQ(["Wi-Fi MQTT<br>(브로커: Jetson)"])
     VIS -- "SLOT_STATUS 100ms" --> MQ
     HB["하트비트 100ms"] --> MQ
@@ -63,10 +65,29 @@ flowchart LR
 | `saypark/nav/status` | Jetson → Pi | 100ms | `{"state": "PARKED", "goal_color": "orange", "goal_slot": null, "estop": true, "estop_cause": "STOP_REQUEST", "pi_link": true, "detail": "주차 완료"}` |
 
 - 모든 메시지에 `v`(형식 버전), `src`, `seq`(토픽별 순번), `ts`(보낸 시각)가 붙습니다.
-- `action`: `park`(목표 색 `color` 또는 칸 번호 `slot` 1~9 중 하나), `avoid`(색 필요), `go`, `resume`, `stop`, `status`. 색 5종: `red`, `orange`, `yellow`, `green`, `blue`. 목표 색은 피할 색에 넣을 수 없습니다.
+- `action`: `park`(목표 색 `color` 또는 칸 번호 `slot` 1~9 중 하나), `avoid`(색 필요), `go`, `resume`, `stop`, `status`. 색 6종: `red`, `orange`, `yellow`, `green`, `blue`, `purple`. 목표 색은 피할 색에 넣을 수 없습니다.
 - `state`(NAV_STATUS): `IDLE`, `SEARCH`(전진 탐색), `FOUND`(뒤 카메라에 목표 칸, 정지 대기), `REVERSING`(후진), `PARKED`(주차 완료), `PARK_FAILED`(보호 장치로 정지, 이유는 `detail`), `AVOID_STOP`, `VOICE_STOP`, `PI_LOST`, `FAILED`(탐색 제한 시간 초과)
 - 카메라가 뒤를 보므로 `offset`은 **화면 기준** 칸 중심 좌우 위치(-1~1, + = 화면 오른쪽 = 차량 왼쪽), `near`는 칸 아래 끝이 화면 아래에 얼마나 가까운지(0~1, 1 = 뒤 범퍼 바로 뒤)입니다. 후진하면 near가 커지다가 칸이 차체 밑으로 들어가 `detected: false`가 되고, Jetson은 이것을 주차 완료로 봅니다.
 - 형식이 틀린 메시지는 받는 쪽에서 버리고 `rx_errors`에 셉니다.
+
+### 2.1 웹 연결 (Firestore)
+
+```mermaid
+flowchart LR
+    WEB["웹 차량 제어 화면<br>(글자 · 마이크)"] -- "commandTable" --> FS[("Firestore")]
+    FS -- "새 명령" --> PI["Pi 5 web_bridge<br>→ handle_text()"]
+    PI -- "MQTT" --> JET["Jetson"]
+    JET -- "NAV_STATUS (sensors)" --> PI
+    PI -- "sensingTable" --> FS
+    FS --> WEB
+```
+
+- 실행: `python -m saypark_pi run --web --no-voice` (마이크도 같이 쓰면 `--no-voice` 빼기)
+- 서비스 계정 키는 `~/firebase-key.json`에 두고 저장소에 올리지 않습니다. 위치는 `config.json`의 `web.key_path`에서 바꿉니다.
+- 노드가 켜지기 전의 명령과 5초(`web.max_age_s`)를 넘긴 명령은 실행하지 않습니다. 시간은 Firestore 서버 시각으로 잽니다.
+- 정지는 바로 보내고, 기다리거나 해석 중이던 주행 명령은 취소합니다. 인터넷과 Wi-Fi를 거치므로 **비상정지를 대신하지 않습니다**.
+- 센서값은 바뀔 때 1초에 한 번, 그대로면 5초에 한 번 올립니다. 1초마다 계속 올리면 한 시간에 3,600번 씁니다.
+- Qt 버튼이 남긴 `commandTable` 문서(`source` 없음)는 실행하지 않습니다.
 
 ## 3. 설치 (Pi 5)
 
@@ -87,7 +108,7 @@ cp config.example.json config.json      # 브로커 주소(Jetson Wi-Fi IP), 장
 | 원격 LLM (#128) | `llm.remote_host`(기본 `null` = 원격 안 씀, 환경변수 `LLM_REMOTE_HOST`), `llm.remote_model`(`null`이면 `llm.model`과 같음) | `curl http://<GPU PC>:11434/api/tags` |
 | 원격 전환 | `llm.remote_timeout_s`(3초), `llm.remote_fail_threshold`(2번), `llm.remote_cooldown_s`(30초) | `python3 -m saypark_pi -v parse "셋째 자리에 넣어 줘"` → `llm_source` 확인 |
 | 버튼 | `ptt.gpio_pin` (BCM 번호, 없으면 `null` → Enter 키) | |
-| 칸 색 | `vision.slot_colors` (하위 호환 칸 번호 → 색, 기본 1 빨강·2 파랑·3 초록·4 노랑·5 주황), `vision.hsv_ranges` | `python3 -m saypark_pi detect --camera` |
+| 칸 색 | `vision.slot_colors` (하위 호환 칸 번호 → 색, 기본 1 빨강·2 파랑·3 초록·4 노랑·5 주황·6 보라), `vision.hsv_ranges` | `python3 -m saypark_pi detect --camera` |
 | 카메라 위치 | 차량 **뒤**에 달아 뒤쪽 바닥을 보게 고정. `vision.roi_top`(0.3)으로 화면 위쪽(먼 바닥) 무시 | 칸을 뒤 범퍼 바로 뒤에 두고 `detect`로 near ≈ 0.9~1.0 확인 |
 
 - whisper.cpp: `git clone https://github.com/ggml-org/whisper.cpp ~/whisper.cpp && cd ~/whisper.cpp && cmake -B build && cmake --build build -j4 && sh ./models/download-ggml-model.sh base`
@@ -108,6 +129,7 @@ cp config.example.json config.json      # 브로커 주소(Jetson Wi-Fi IP), 장
 
 - 물리 핀 번호는 1번(3.3V)부터 지그재그로 셉니다. 홀수(1~39)는 보드 안쪽 줄, 짝수(2~40)는 보드 가장자리 줄입니다. 헤더가 위쪽 가장자리에 오게 놓으면 1번이 왼쪽 아래(안쪽 줄)입니다.
 - I2S 선(SCK·WS·SD)은 20cm 이내로 짧게 둡니다. 배선도: [docs/wiring-3d/wiring-diagram.png](../docs/wiring-3d/wiring-diagram.png) 맨 위 SayPark 영역
+- `vision.detector`는 `"model"`(AI 모델, 6색)이 기본이고 `"hsv"`로 바꾸면 예전 색 범위 방식(5색, 보라 없음)을 씁니다. 카메라를 거꾸로 달았으면 `vision.rotate180`을 `true`로 둡니다. 모델은 바로 선 화면으로 학습했습니다.
 - `vision.hsv_ranges`가 `null`이면 `vision.py`의 기본값을 씁니다. 빨강(H 0~6·170~179)·주황(8~18)·노랑(21~34)은 색상이 붙어 있어 경계마다 빈 칸을 두었습니다(초록 40~85, 파랑 95~128, OpenCV H 0~179). 조명 3종 × 거리 3단계 촬영(#113) 뒤 조정합니다.
 - 칸은 색으로만 구분합니다(2026-12-21 결정). Jetson도 색으로 목표 칸을 찾고, 칸 번호는 "3번 칸에 주차해" 같은 예전 명령을 위한 하위 호환입니다(`slot_colors`로 SLOT_STATUS.slot을 채움).
 - 목표 색 칸과 다른 색 칸이 함께 보이면 목표 색 칸을 우선 보냅니다(`SlotDetector.detect(frame, prefer=목표 색)`).
@@ -155,8 +177,8 @@ python3 -m pytest -q tests
 | `test_llm_client.py` | 가짜 Ollama 서버 두 개(원격·로컬)로 원격 정상·끊김·느림(시간 초과)·HTTP 오류 → 로컬 자동 전환, 회로 차단·복구, 둘 다 끊김 시 재질문, voice 로그의 `llm_source`, 설정값 |
 | `test_parallel.py` | 실제 스레드로 STT 0.5초 + LLM 1초를 일부러 느리게(대기·CPU 사용 두 경우) 처리하는 동안 SLOT_STATUS·하트비트가 100ms 주기로 계속 나가는지 (개수 80% 이상, 최대 간격 250ms 이하, seq 빠짐 없음) (#122) |
 | `test_evaluate.py` | 평가 세트 형식(30문장 이상, 정답이 프로토콜에 맞음), 규칙 기준선, 가짜 서버로 LLM 평가 지표 계산, Modelfile 설정 (#103) |
-| `test_protocol.py` | 인코딩·디코딩, 색 목표와 옛 칸 번호 목표, 잘못된 목표(색·번호 둘 다, 목표 색을 피함 등)·메시지 거부, 5색·새 상태, 순번, LocalLink 전달·오류 격리 |
-| `test_vision.py` | 5색 칸 번호, 빨강·주황·노랑 구분(색조 여러 개), 기본 H 범위가 겹치지 않음, 목표 색 우선, 좌우 위치·가까움, 가장 큰 칸 선택, 잡음 무시, 관심 영역 |
+| `test_protocol.py` | 인코딩·디코딩, 색 목표와 옛 칸 번호 목표, 잘못된 목표(색·번호 둘 다, 목표 색을 피함 등)·메시지 거부, 6색·새 상태, 순번, LocalLink 전달·오류 격리 |
+| `test_vision.py` | 6색 칸 번호, 모델 칸 인식(목표 색 우선·작은 덩어리 버림·색 목록 일치), 빨강·주황·노랑 구분(색조 여러 개), 기본 H 범위가 겹치지 않음, 목표 색 우선, 좌우 위치·가까움, 가장 큰 칸 선택, 잡음 무시, 관심 영역 |
 | `test_app.py` | 명령별 송신 순서(색 목표 포함), 후진 주차 안내 문장, NAV_STATUS 변화 안내, Jetson 끊김 감지, 키보드 입력 깨짐(UnicodeDecodeError·U+FFFD) 뒤 재입력, STT 예외·입력 오류에도 명령 반복 유지 |
 
 - Jetson 브리지와 이어 붙인 시나리오 시험은 `jetson/saypark/tests/test_end_to_end.py`에 있습니다.

@@ -3,6 +3,7 @@
     python3 -m saypark_pi run                    # 전체 실행 (마이크·카메라·스피커·MQTT)
     python3 -m saypark_pi run --text             # 마이크 대신 키보드 문장 입력
     python3 -m saypark_pi run --local --text     # MQTT·Jetson 없이 혼자 시험 (보낸 메시지 출력)
+    python3 -m saypark_pi run --web --no-voice   # 웹 명령만 받기 (Firestore, 마이크 없이)
     python3 -m saypark_pi parse "3번 칸에 주차해"  # 명령 해석만
     python3 -m saypark_pi detect --image slot.jpg --save out.jpg   # 색 칸 인식만
     python3 -m saypark_pi detect --camera        # 카메라로 1초마다 인식 결과 출력
@@ -39,8 +40,10 @@ def make_parser(cfg, no_llm=False):
 
 
 def make_detector(cfg):
-    from .vision import SlotDetector
+    from .vision import ModelSlotDetector, SlotDetector
     v = cfg["vision"]
+    if v["detector"] == "model":
+        return ModelSlotDetector(v["slot_colors"], v["min_area_ratio"], v["full_area_ratio"], roi_top=v["roi_top"])
     return SlotDetector(v.get("hsv_ranges"), v["slot_colors"], v["min_area_ratio"], v["full_area_ratio"],
                         roi_top=v["roi_top"])
 
@@ -68,7 +71,7 @@ def cmd_detect(args, cfg):
             cv2.imwrite(args.save, draw(frame, obs))
         return 0
     v = cfg["vision"]
-    cam = CameraSource(v["source"], v["width"], v["height"]).open()
+    cam = CameraSource(v["source"], v["width"], v["height"], v["rotate180"]).open()
     try:
         while True:
             frame = cam.read()
@@ -127,25 +130,43 @@ def cmd_run(args, cfg):
     tts = PrintTts() if args.text or t["engine"] == "print" else EspeakTts(t["voice"], t["speed"], cfg["audio"]["speaker_device"])
     if args.text:
         stt, recorder = TextInputStt(), None
+    elif args.no_voice:
+        stt = recorder = None
     else:
         s = cfg["stt"]
         stt = WhisperCppStt(s["binary"], s["model"], s["language"], s["threads"])
         recorder = ArecordRecorder(cfg["audio"]["mic_device"], max_seconds=cfg["audio"]["max_record_s"])
+
+    tables = None
+    if args.web:
+        from .web_bridge import FirestoreTables
+        tables = FirestoreTables(cfg["web"]["key_path"], cfg["web"]["project"])
 
     detector = camera = None
     if cfg["vision"]["enabled"] and not args.no_vision:
         from .vision import CameraSource
         v = cfg["vision"]
         detector = make_detector(cfg)
-        camera = CameraSource(v["source"], v["width"], v["height"]).open()
+        camera = CameraSource(v["source"], v["width"], v["height"], v["rotate180"]).open()
 
     node = SayParkNode(link, make_parser(cfg, args.no_llm), AsyncSpeaker(tts), detector, camera, stt, recorder)
     node.start()
+    web = None
+    if tables is not None:
+        from .web_bridge import WebBridge
+        web = WebBridge(node, tables, max_age_s=cfg["web"]["max_age_s"]).start()
     print("SayPark Pi 5 시작 (브로커 {}, Ctrl+C 종료)".format("로컬" if args.local else cfg["broker"]["host"]))
     wait_press, wait_release = make_wait_release(cfg)
     try:
+        if args.no_voice and not args.text:
+            while True:
+                time.sleep(1.0)
         run_voice_loop(node, args.text, wait_press, wait_release)
+    except KeyboardInterrupt:
+        pass
     finally:
+        if web is not None:
+            web.stop()
         node.stop()
     return 0
 
@@ -178,6 +199,8 @@ def main(argv=None):
     p = sub.add_parser("run", help="전체 실행")
     p.add_argument("--text", action="store_true", help="마이크 대신 키보드로 문장 입력, TTS는 화면 출력")
     p.add_argument("--local", action="store_true", help="MQTT 없이 혼자 실행 (보낸 메시지 출력)")
+    p.add_argument("--no-voice", action="store_true", help="마이크·키보드 입력 없이 실행 (--web과 함께)")
+    p.add_argument("--web", action="store_true", help="웹 명령 받기·센서값 올리기 (Firestore)")
     p.add_argument("--no-vision", action="store_true", help="카메라 끄기")
     p.add_argument("--no-llm", action="store_true", help="LLM 끄고 규칙 해석만")
     p.add_argument("--broker", help="MQTT 브로커 주소[:포트] (Jetson Wi-Fi 주소)")

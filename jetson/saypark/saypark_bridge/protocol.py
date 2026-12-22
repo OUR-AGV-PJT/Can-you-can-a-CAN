@@ -42,8 +42,8 @@ NAV_STATUS_TIMEOUT_S = 1.0   # Pi 5가 Jetson 연결 끊김으로 판단하는 �
 
 # ---------------------------------------------------------------- 명령 값
 ACTIONS = ("park", "go", "avoid", "stop", "resume", "status")
-# 칸 색 5종 (2026-12-21 결정: 칸은 색으로만 구분)
-COLORS = ("red", "orange", "yellow", "green", "blue")
+# 칸 색 6종 (칸은 색으로만 구분). Pi 5의 칸 인식 모델(saypark_pi/slotnet.json)의 분류 순서와 같아야 합니다.
+COLORS = ("red", "orange", "yellow", "green", "blue", "purple")
 SLOT_MIN = 1
 SLOT_MAX = 9
 

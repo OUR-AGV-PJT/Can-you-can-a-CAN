@@ -67,7 +67,7 @@ def test_modelfile_settings():
     assert "FROM qwen3:1.7b" in text
     assert "PARAMETER temperature 0.1" in text and "PARAMETER num_predict 64" in text
     for word in ("park", "go", "avoid", "stop", "resume", "status", "color",
-                 "red", "orange", "yellow", "green", "blue"):
+                 "red", "orange", "yellow", "green", "blue", "purple"):
         assert word in text
     shots = [json.loads(line.split(" ", 2)[2].strip('"')) for line in text.splitlines()
              if line.startswith("MESSAGE assistant")]

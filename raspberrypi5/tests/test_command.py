@@ -1,7 +1,8 @@
 import pytest
 
+from saypark_pi import protocol
 from saypark_pi.command import (CommandParser, extract_json, find_colors, find_slot, from_json, is_stop_keyword,
-                                split_colors)
+                                parse_rules, split_colors)
 
 
 class FakeLlm(object):
@@ -79,7 +80,7 @@ def test_split_colors():
 def test_llm_color_goal():
     cmd = CommandParser(FakeLlm('{"action": "park", "color": "orange", "slot": 4, "avoid": []}')).parse("저 귤색 데 대 봐")
     assert (cmd.kind, cmd.action, cmd.color, cmd.slot) == ("goal", "park", "orange", None)
-    assert CommandParser(FakeLlm('{"action": "park", "color": "purple"}')).parse("보라").kind == "unknown"
+    assert CommandParser(FakeLlm('{"action": "park", "color": "pink"}')).parse("분홍").kind == "unknown"
     assert CommandParser(FakeLlm('{"action": "park", "color": "red", "avoid": ["red"]}')).parse("음").kind == "unknown"
 
 
@@ -177,3 +178,46 @@ def test_skip_color_with_slot_number_is_not_color_target():
     # "빨강은 건너뛰고 6번에 세워": "세워"는 6번의 말. 빨간 칸을 목표로 잡으면 안 됨
     cmd = CommandParser(None).parse("빨강은 건너뛰고 6번에 세워")
     assert (cmd.action, cmd.color, cmd.slot) == ("park", None, 6)
+
+
+@pytest.mark.parametrize("text", [
+    "주황색 칸에 추천해", "초록색 칸에 뭐가 있어", "3번 칸 추천해", "초록색 칸에 주차하지 마",
+    "출발하지 마", "초록색 칸에 주차 취소"])
+def test_sentence_without_parking_intent_is_asked_again(text):
+    assert CommandParser(None).parse(text).kind == "unknown"
+
+
+def test_do_not_go_means_avoid():
+    cmd = CommandParser(None).parse("초록색 칸으로 가지 마")
+    assert (cmd.action, cmd.color, cmd.avoid) == ("avoid", None, ["green"])
+
+
+@pytest.mark.parametrize("text", ["초록색 칸으로 이동해", "초록 칸으로 가 줘", "초록색 칸에 주차해 줘", "빨간 칸 말고 초록색 칸에 주차해"])
+def test_parking_or_go_word_is_enough(text):
+    cmd = CommandParser(None).parse(text)
+    assert (cmd.action, cmd.color) == ("park", "green")
+
+
+@pytest.mark.parametrize("color", protocol.COLORS)
+def test_every_model_color_has_a_word_and_a_spoken_name(color):
+    from saypark_pi.command import COLOR_WORDS
+    from saypark_pi.voice import COLOR_KO
+    cmd = parse_rules(COLOR_KO[color] + " 칸에 주차해")
+    assert (cmd.kind, cmd.action, cmd.color, cmd.slot) == ("goal", "park", color, None)
+    assert all(parse_rules(w + " 칸에 주차해").color == color for w in COLOR_WORDS[color])
+
+
+def test_purple_command():
+    cmd = parse_rules("보라색 칸에 주차해")
+    assert cmd.color == "purple" and cmd.goal_body()["color"] == "purple"
+    assert parse_rules("보라 칸은 피해").avoid == ["purple"]
+    assert parse_rules("자주 가는 칸에 주차해") is None or parse_rules("자주 가는 칸에 주차해").color != "purple"
+
+
+def test_color_slot_stop_means_park():
+    for text, color in (("빨간 칸에 멈춰", "red"), ("빨간색 칸에 멈춰 줘", "red"), ("보라색 칸에서 멈춰!", "purple"),
+                        ("빨간 칸에 정지해", "red"), ("빨간 칸에 멈추라고", "red")):
+        cmd = CommandParser(None).parse(text)
+        assert (cmd.kind, cmd.action, cmd.color) == ("goal", "park", color), text
+    for text in ("멈춰", "정지", "지금 멈춰", "빨간 칸 멈춰", "빨간 칸에 가지 말고 멈춰", "빨간 칸에 멈춰 정지", "빨간 칸에 주차하지 말고 정지"):
+        assert CommandParser(None).parse(text).kind == "stop", text

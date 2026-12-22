@@ -37,9 +37,12 @@ class SayParkNode(object):
         self.nav_status_time = None
         self.jetson_alive = False
         self.last_slot = None
+        self.last_slot_time = None
         self.goal_color = None          # 마지막으로 보낸 색 목표 (비전이 이 색 칸을 우선 보고)
         self.vision_state = "off" if detector is None else "ok"
         self.history = []               # (문장, Command) 최근 기록
+        self.stop_seq = 0               # 정지 명령 횟수. 해석 중에 정지가 들어왔는지 확인할 때 씀
+        self._send_lock = threading.Lock()
 
         self._running = False
         self._threads = []
@@ -92,9 +95,29 @@ class SayParkNode(object):
             return None
         return self.handle_text(text, stt_ms)
 
-    def handle_text(self, text, stt_ms=None):
-        """인식한 문장을 명령으로 바꿔 Jetson에 보내고 안내합니다. Command를 돌려줍니다."""
+    def handle_text(self, text, stt_ms=None, stop_seq=None, check=None):
+        """인식한 문장을 명령으로 바꿔 Jetson에 보내고 안내합니다. Command를 돌려줍니다.
+
+        음성과 웹(web_bridge)이 서로 다른 스레드에서 부릅니다. 문장을 해석하는 동안 다른 쪽에서 정지가
+        들어왔으면 주행 명령을 보내지 않고 None을 돌려줍니다. stop_seq는 명령을 받은 시점의 self.stop_seq
+        check(cmd): 주행 명령을 보내기 직전에 부르는 함수. 이유(문자열)를 돌려주면 보내지 않고 cmd.refused에 남깁니다.
+        """
+        stop_seq = self.stop_seq if stop_seq is None else stop_seq
         cmd = self.parser.parse(text)
+        with self._send_lock:
+            if cmd.kind == "stop":
+                self.stop_seq += 1
+            elif cmd.kind == "goal" and cmd.action != "status" and stop_seq != self.stop_seq:
+                log.info("'%s' 취소: 해석 중에 정지 명령이 들어옴", text)
+                return None
+            if check is not None and cmd.kind == "goal" and cmd.action != "status":
+                cmd.refused = check(cmd)
+                if cmd.refused:
+                    log.info("'%s' 거절: %s", text, cmd.refused)
+                    return cmd
+            return self._send(cmd, text, stt_ms)
+
+    def _send(self, cmd, text, stt_ms):
         self.history = (self.history + [(text, cmd)])[-20:]
         if cmd.kind == "stop":
             self.link.publish(protocol.TOPIC_PI_STOP, protocol.stop_body(True, "voice_keyword"))
@@ -167,6 +190,7 @@ class SayParkNode(object):
         else:
             self.vision_state = "ok"
             self.last_slot = self.detector.detect(frame, prefer=self.goal_color)
+            self.last_slot_time = self.clock()
             obs_body = self.last_slot.body()
         self.link.publish(protocol.TOPIC_SLOT_STATUS, obs_body)
 

@@ -173,10 +173,27 @@ class SayParkBridge(object):
 
     def status_body(self):
         active, cause = self._estop()
-        return protocol.nav_status_body(self.nav.state, self.nav.goal_slot, self.nav.avoid, active,
+        body = protocol.nav_status_body(self.nav.state, self.nav.goal_slot, self.nav.avoid, active,
                                         ESTOP_NAMES.get(cause, str(cause)), self.pi_link,
                                         self.decision.detail if self.decision else "",
                                         goal_color=self.nav.goal_color)
+        sensors = self._sensors()
+        if sensors:
+            body["sensors"] = sensors   # 웹·Qt 화면 표시용. 판단에는 쓰지 않음
+        return body
+
+    def _sensors(self):
+        """CAN으로 받은 최신 센서값. 게이트웨이에 해당 함수가 없거나 값이 끊겼으면 그 항목은 빠집니다."""
+        out = {}
+        for name, keys in (("front_distance_mm", ("front_mm",)), ("motor", ("motor_left", "motor_right")),
+                           ("attitude", ("roll", "pitch"))):
+            try:
+                value = getattr(self.gateway.state, name)()
+            except Exception:
+                continue
+            if value is not None:
+                out.update(zip(keys, value if len(keys) > 1 else (value,)))
+        return out
 
     def _estop(self):
         try:

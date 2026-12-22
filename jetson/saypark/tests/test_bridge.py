@@ -169,3 +169,16 @@ def test_shared_files_identical_with_pi5():
         with open(os.path.join(SAYPARK, "saypark_bridge", name), "rb") as a, \
                 open(os.path.join(REPO, "raspberrypi5", "saypark_pi", name), "rb") as b:
             assert a.read().replace(b"\r\n", b"\n") == b.read().replace(b"\r\n", b"\n"), name
+
+
+def test_nav_status_carries_can_sensor_values_when_available():
+    import types
+    from saypark_bridge.bridge import SayParkBridge
+    from saypark_bridge.mqtt_link import LocalBus, LocalLink
+    from fakes import FakeGateway
+    gw = FakeGateway()
+    bridge = SayParkBridge(gw, LocalLink("jetson", LocalBus()))
+    assert "sensors" not in bridge.status_body()        # 값이 없는 게이트웨이도 그대로 동작
+    gw.state = types.SimpleNamespace(estop=lambda: (False, 0), motor=lambda: (20, -10), attitude=lambda: None,
+                                     front_distance_mm=lambda: 512)
+    assert bridge.status_body()["sensors"] == {"front_mm": 512, "motor_left": 20, "motor_right": -10}

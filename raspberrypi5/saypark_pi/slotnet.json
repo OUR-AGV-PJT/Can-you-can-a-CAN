@@ -1,0 +1,5 @@
+{
+  "model": "slotnet.onnx",
+  "input": [320, 240],
+  "classes": ["background", "red", "orange", "yellow", "green", "blue", "purple"]
+}

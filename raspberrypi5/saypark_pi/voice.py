@@ -234,7 +234,8 @@ class AsyncSpeaker(object):
 
 
 # ================================================================ 안내 문장 (#116)
-COLOR_KO = {"red": "빨간색", "orange": "주황색", "yellow": "노란색", "green": "초록색", "blue": "파란색"}
+COLOR_KO = {"red": "빨간색", "orange": "주황색", "yellow": "노란색", "green": "초록색", "blue": "파란색",
+            "purple": "보라색"}
 
 
 def color_list_ko(colors):

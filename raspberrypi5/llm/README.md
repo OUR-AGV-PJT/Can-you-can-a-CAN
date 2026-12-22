@@ -13,11 +13,12 @@ SayPark 음성 명령 해석용 LLM 설정과 평가 도구입니다. 상위 작
 
 | 항목 | PJT12 (SAYPARK.md 8장) | 이번 (SayPark) |
 |---|---|---|
-| 출력 형식 | `action`·`from`·`to`·`speed` | `action`(park·go·avoid·stop·resume·status·unknown)·`color`(목표 색 red·orange·yellow·green·blue 또는 null)·`slot`(1~9 또는 null)·`avoid`(색 목록) |
+| 출력 형식 | `action`·`from`·`to`·`speed` | `action`(park·go·avoid·stop·resume·status·unknown)·`color`(목표 색 red·orange·yellow·green·blue·purple 또는 null)·`slot`(1~9 또는 null)·`avoid`(색 목록) |
 | few-shot | 7개 | 12개 (색 칸 주차, 색 주차+피할 색, 서수 칸 번호, 주차+피할 색, 정지, 범위 밖 칸 번호 포함) |
 | temperature | 0.1 | 0.1 |
 | num_predict | 96 | 64 (답 한 줄이 약 30토큰이라 줄여서 Pi 5 지연 감소) |
 
+- 2026-12-22: 보라(purple)를 넣어 색이 6종이 됐습니다. 규칙 해석은 바로 되고, LLM은 `ollama create`를 다시 해야 합니다.
 - 2026-12-21: 칸을 색 5종으로만 구분하기로 해 `color` 필드를 넣었습니다. "주황색 칸에 주차해" → `{"action": "park", "color": "orange", "slot": null, "avoid": []}`. 칸 번호(`slot`)는 하위 호환이며 `color`와 함께 쓰지 않습니다. "주황색" 속 "황색"을 노랑으로 읽지 않도록 프롬프트에 적었습니다.
 - few-shot 문장은 평가 세트와 겹치지 않게 골랐습니다(`tests/test_evaluate.py`에서 확인).
 - 앱(`saypark_pi/command.py`)은 Modelfile과 별도로 프롬프트에도 형식을 넣어 보냅니다. Modelfile을 적용하지 않은 모델로도 동작은 합니다.

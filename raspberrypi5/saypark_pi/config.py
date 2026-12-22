@@ -19,13 +19,17 @@ DEFAULTS = {
             "language": "ko", "threads": 4},
     "audio": {"mic_device": "default", "speaker_device": "default", "max_record_s": 8},
     "tts": {"engine": "espeak-ng", "voice": "ko", "speed": 165},
-    # Pi 카메라는 차량 뒤에 달아 뒤쪽 바닥을 봄. 칸은 색 5종으로 구분(목표도 색).
+    # Pi 카메라는 차량 뒤에 달아 뒤쪽 바닥을 봄. 칸은 색 6종으로 구분(목표도 색).
     # slot_colors는 하위 호환용 칸 번호 → 색 (SLOT_STATUS.slot, "3번 칸에 주차해")
     "vision": {"enabled": True, "source": "picamera2", "width": 640, "height": 480,
                "roi_top": 0.3, "min_area_ratio": 0.01, "full_area_ratio": 0.08,
-               "slot_colors": {"1": "red", "2": "blue", "3": "green", "4": "yellow", "5": "orange"},
+               "slot_colors": {"1": "red", "2": "blue", "3": "green", "4": "yellow", "5": "orange", "6": "purple"},
+               "detector": "model",     # "model"(AI 모델, 6색) 또는 "hsv"(예전 색 범위, 보라 없음)
+               "rotate180": False,      # 카메라를 거꾸로 달았으면 True
                "hsv_ranges": None},
     "ptt": {"gpio_pin": None},      # 버튼 GPIO 번호 (BCM). None이면 Enter 키
+    # 웹 연결 (run --web). 서비스 계정 키는 저장소 밖에 둡니다.
+    "web": {"key_path": "~/firebase-key.json", "project": None, "max_age_s": 5},
 }
 
 

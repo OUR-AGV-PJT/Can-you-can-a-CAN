@@ -3,7 +3,7 @@
 처리 순서
   1. 키워드 정지: "정지·멈춰·브레이크·잠깐 서" 등은 LLM을 거치지 않고 바로 stop으로 처리합니다(#112).
   2. 규칙 해석: "주황색 칸에 주차해", "3번 칸에 주차해", "빨간 칸 피해", "출발" 같은 자주 쓰는 문장은
-     규칙으로 바로 바꿉니다. 목표는 색 칸(빨강·주황·노랑·초록·파랑)이 기본이고 칸 번호는 하위 호환입니다.
+     규칙으로 바로 바꿉니다. 목표는 색 칸(빨강·주황·노랑·초록·파랑·보라)이 기본이고 칸 번호는 하위 호환입니다.
      Pi 5 로컬 LLM이 평균 6초 걸리므로(SAYPARK.md 8장) 지연을 줄이는 목적입니다.
   3. LLM 해석: 규칙에 맞지 않으면 Ollama(agv-qwen3)에 물어 JSON을 받습니다.
      llm.remote_host(원격 LLM 서버, #128)가 있으면 먼저 부르고, 끊기거나 느리면 Pi 5 로컬 Ollama로
@@ -37,6 +37,10 @@ STATUS_WORDS = ("상태", "어디", "지금 뭐")
 AVOID_WORDS = ("피해", "피하", "말고", "빼고", "제외")
 # 색 칸을 목표로 삼는 말 ("주황색 칸에 주차해", "오렌지 칸으로 가")
 PARK_WORDS = ("주차", "세워", "세우", "대 줘", "대줘", "넣어", "들어가")
+# 칸 이름만으로는 출발하지 않습니다. 주차하거나 가라는 말이 함께 있어야 합니다("주황색 칸에 추천해"는 다시 묻기)
+_MOVE_RE = re.compile(r"(?:으로|로|에|까지)\s*(?:좀\s*)?(?:가(?=$|[\s!?.,~]|줘|자|라|요|세요)|갈래|이동|차\s*대)|(?:으로|차\s*대)[\s!?.,~]*$")
+_SLOT_STOP_RE = re.compile(r"멈춰|멈추|정지|서(?=$|[\s!?.,~])")      # "2번 칸에서 멈춰 서"
+_NEGATIVE_RE = re.compile(r"지\s*(?:마(?!자)|말아|말라|않)|취소|금지")   # "주차하지 마" ("말고"는 피할 색에서 다룸)
 # "빨강은 …", "파란 칸은 …"처럼 색 바로 뒤가 은·는이면 목표로 단정하지 않음 (피하라는 말이 뒤따르는 경우가 많음)
 _TOPIC_RE = re.compile(r"^\s*(?:색)?\s*(?:칸|자리|구역|존)?\s*(?:은|는)(?![가-힣])")
 _TARGET_RE = re.compile(r"^\s*(?:색)?\s*(?:칸|자리|구역|존)?\s*(?:에|으로|로)(?!\s*(?:는|은))")
@@ -47,17 +51,24 @@ COLOR_WORDS = {
     "yellow": ("노란", "노랑", "황색", "옐로"),
     "green": ("초록", "녹색", "그린"),
     "blue": ("파란", "파랑", "청색", "블루"),
+    "purple": ("보라", "자주색", "퍼플"),
 }
+# "빨간 칸에 멈춰"처럼 문장 전체가 "색 칸에 멈추라"는 말이면 정지가 아니라 그 칸에 주차하라는 뜻입니다.
+# 다른 말이 섞이면 안전하게 정지로 봅니다.
+_COLOR_STOP_RE = re.compile(
+    r"(?:" + "|".join(w for words in COLOR_WORDS.values() for w in words) + r")\s*색?\s*(?:칸|자리|구역)\s*(?:에|에서)\s*"
+    r"(?:멈춰|멈추|정지)\s*(?:서|줘|줘요|주세요|라|라고|세요|해|해줘|해 줘|하라고)?\s*[!?.,~]*")
 KOREAN_NUMBERS = {"일": 1, "이": 2, "삼": 3, "사": 4, "오": 5, "육": 6, "칠": 7, "팔": 8, "구": 9,
                   "한": 1, "하나": 1, "두": 2, "둘": 2, "세": 3, "셋": 3, "네": 4, "넷": 4,
                   "다섯": 5, "여섯": 6, "일곱": 7, "여덟": 8, "아홉": 9}
 _SLOT_RE = re.compile(r"(\d+|하나|다섯|여섯|일곱|여덟|아홉|[일이삼사오육칠팔구한두세네둘셋넷])\s*번\s*(?:칸|자리|구역)?")
 
+_COLOR_CHOICES = "|".join(protocol.COLORS)
 LLM_PROMPT = (
     "너는 AGV 내비게이션 명령 변환기다. 작업자 문장을 JSON 한 줄로만 답한다.\n"
     "형식: {{\"action\": \"park|go|avoid|stop|resume|status|unknown\", "
-    "\"color\": \"red|orange|yellow|green|blue\" 또는 null, \"slot\": 정수 또는 null, "
-    "\"avoid\": [\"red|orange|yellow|green|blue\" ...]}}\n"
+    "\"color\": \"" + _COLOR_CHOICES + "\" 또는 null, \"slot\": 정수 또는 null, "
+    "\"avoid\": [\"" + _COLOR_CHOICES + "\" ...]}}\n"
     "규칙: 색 칸에 세우라는 말은 park와 color(slot은 null). 몇 번 칸에 세우라는 말은 park와 slot(color는 null). "
     "특정 색 칸을 피하라는 말은 avoid 목록. 그냥 출발·계속은 resume. 목표 없이 따라가기는 go. "
     "관계없는 말은 unknown.\n"
@@ -78,7 +89,7 @@ class Command(object):
                  parse_ms=0.0, error="", source="", llm_fallback=False, color=None):
         self.kind = kind
         self.action = action
-        self.color = color              # park 색 목표 (red·orange·yellow·green·blue), 칸 번호 목표면 None
+        self.color = color              # park 색 목표 (protocol.COLORS), 칸 번호 목표면 None
         self.slot = slot
         self.avoid = list(avoid or [])
         self.text = text
@@ -87,6 +98,7 @@ class Command(object):
         self.error = error
         self.source = source or ("llm" if used_llm else "")
         self.llm_fallback = llm_fallback
+        self.refused = None             # 보내지 않은 이유 (app.handle_text의 check)
 
     @property
     def llm_source(self):
@@ -183,10 +195,15 @@ def find_slot(text):
     return value
 
 
+def is_color_stop(text):
+    """"빨간 칸에 멈춰"처럼 색 칸에 멈추라는 문장"""
+    return _COLOR_STOP_RE.fullmatch(normalize(text)) is not None
+
+
 def is_stop_keyword(text):
     """정지 키워드. "정지선", "멈춰 서" 같은 주차 표현과 섞이면 규칙 해석에 맡깁니다."""
     t = normalize(text)
-    if find_slot(t) is not None:
+    if find_slot(t) is not None or is_color_stop(t):
         return False
     return any(k in t for k in STOP_KEYWORDS) or any(p.search(t) for p in STOP_PATTERNS)
 
@@ -199,6 +216,13 @@ def parse_rules(text):
     avoid_said = any(w in t for w in AVOID_WORDS)
     targets, avoid_colors = split_colors(t)
 
+    if _NEGATIVE_RE.search(t) and not avoid_said:
+        if colors and not any(w in t for w in PARK_WORDS + RESUME_WORDS):
+            return Command("goal", "avoid", None, colors, text)     # "초록색 자리는 가지 마"
+        return Command("unknown", text=text, error="하지 말라는 말이 있음")
+    asked = any(w in t for w in PARK_WORDS) or _MOVE_RE.search(t) or is_color_stop(t)
+    if targets and not asked:
+        return Command("unknown", text=text, error="주차하라는 말이 없음")
     if targets:
         # 색 목표가 기본. 칸 번호가 같이 나와도 색으로 찾습니다.
         if len(targets) > 1:
@@ -208,6 +232,8 @@ def parse_rules(text):
     if slot is not None:
         if not protocol.SLOT_MIN <= slot <= protocol.SLOT_MAX:
             return Command("unknown", text=text, error="칸 번호 범위 밖: {}".format(slot))
+        if not asked and not _SLOT_STOP_RE.search(t):
+            return Command("unknown", text=text, error="주차하라는 말이 없음")
         return Command("goal", "park", slot, avoid, text)
     if avoid:
         return Command("goal", "avoid", None, avoid, text)

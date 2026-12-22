@@ -18,9 +18,9 @@ def test_encode_decode_roundtrip():
     {"action": "park", "slot": True, "avoid": []},
     {"action": "go", "slot": 2, "avoid": []},
     {"action": "avoid", "slot": None, "avoid": []},
-    {"action": "avoid", "slot": None, "avoid": ["purple"]},
+    {"action": "avoid", "slot": None, "avoid": ["pink"]},
     {"action": "jump", "slot": None, "avoid": []},
-    {"action": "park", "color": "purple", "slot": None, "avoid": []},
+    {"action": "park", "color": "pink", "slot": None, "avoid": []},
     {"action": "park", "color": "orange", "slot": 2, "avoid": []},       # 색과 번호 중 하나만
     {"action": "park", "color": "orange", "slot": None, "avoid": ["orange"]},
     {"action": "go", "color": "red", "slot": None, "avoid": []},
@@ -40,7 +40,7 @@ def test_color_goal_and_old_slot_goal():
 
 
 def test_five_colors_and_new_states():
-    assert protocol.COLORS == ("red", "orange", "yellow", "green", "blue")
+    assert protocol.COLORS == ("red", "orange", "yellow", "green", "blue", "purple")
     for state in ("SEARCH", "FOUND", "REVERSING", "PARKED", "PARK_FAILED"):
         assert state in protocol.NAV_STATES
         protocol.decode(protocol.TOPIC_NAV_STATUS, json.dumps({"v": 1, "seq": 1, "state": state}))
