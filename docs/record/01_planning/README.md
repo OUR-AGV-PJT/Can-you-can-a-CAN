@@ -4,7 +4,7 @@
 
 | 날짜 | 단계 | 내용 | 자료 |
 |---|---|---|---|
-| 11-28 ~ 12-02 | AGV Boost 기획 | Jetson 한 대가 인식·판단·구동을 모두 맡는 한계 → STM32로 구동 제어 분리, CAN 연결, 부품·배선 확정 | [README.md](../../../README.md) 1~7장 |
+| 11-28 ~ 12-02 | AGV Boost 기획 | Jetson 한 대가 인식·판단·구동을 모두 맡는 한계 → STM32로 구동 제어 분리, CAN 연결, 부품·배선 확정 | [INITIAL-PLAN.md](../../INITIAL-PLAN.md) 1~7장 |
 | 12-03 ~ 12-07 | WBS 수립 | Issue 기반 WBS, SW 선행(SIL) 순서, 기기 기준 업무 분담 | [WBS.md](../../WBS.md) |
 | 12-08 ~ 12-09 | 설계 | CAN DBC, 펌웨어 계층 규칙, 대상 보드 F446RE → F103RB 변경 | [DBC.md](../../DBC.md), [FIRMWARE-RULES.md](../../FIRMWARE-RULES.md) |
 | 12-10 | PJT13 GUI 기획 | Qt 원격 제어기 화면 시안 | `pjt13_gui_wireframe.png` |
