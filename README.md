@@ -130,7 +130,7 @@
 - `web_bridge`(웹 명령 수신, 상태 저장), `command`(명령 해석), `app`(명령·칸 정보 전달)
 - `rear_node`·`slotnet`: 후방 카메라 영상에서 AI로 주차 칸 인식
 - `log_hook`: 주행 로그를 정리해 Firestore에 저장. MQTT 브로커(mosquitto)도 Pi 5에서 실행
-- 차에서 실행하는 프로그램은 LLM을 끄고 규칙으로만 명령을 해석합니다. 그래서 `llm_client`는 그림에 없습니다.
+- 명령은 먼저 규칙으로 해석하고, "보라색 하네 주하해"처럼 규칙으로 이해하지 못한 문장은 LLM(`llm_client`, agv-qwen3)이 처리합니다. LLM 연결은 12-23에 넣었으며 단위 시험까지 했습니다. 12-22 ~ 12-23 실차 주행은 규칙으로 해석했습니다. `llm_client`는 그림에 없습니다.
 - 확대용: [SVG](docs/architecture/app_raspberrypi5.svg)
 
 #### Jetson Nano

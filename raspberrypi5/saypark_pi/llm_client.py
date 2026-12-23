@@ -44,7 +44,8 @@ class OllamaClient(object):
         self.temperature = temperature
 
     def payload(self, prompt):
-        body = {"model": self.model, "prompt": prompt, "stream": False, "think": False}
+        body = {"model": self.model, "prompt": prompt, "stream": False, "think": False,
+                "keep_alive": "60m"}      # 명령이 뜸해도 모델을 메모리에 둠 (다시 읽는 시간을 줄임)
         options = {}
         if self.temperature is not None:
             options["temperature"] = self.temperature

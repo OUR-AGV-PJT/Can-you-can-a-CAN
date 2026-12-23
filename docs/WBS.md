@@ -5,6 +5,14 @@
 - 확장(W4, SayPark): 담당 moonsyu. 구현은 12-21부터 12-23까지 진행했습니다. 기획은 [SAYPARK.md](SAYPARK.md)
 - 원칙: WBS는 GitHub Issue로 관리하고, 진행 상태는 **커밋·푸시로 갱신**합니다.
 
+## 간트차트
+
+![WBS 간트차트](wbs/wbs_gantt_summary.png)
+
+- 2026-12-23의 GitHub 이슈 상태 기준입니다. W1~W3은 계획 날짜, W4는 실제 커밋 날짜입니다.
+- 요약(1.1 단계까지): [이미지](wbs/wbs_gantt_summary.png), [엑셀](wbs/wbs_gantt_summary.xlsx)
+- 전체 작업: [이미지](wbs/wbs_gantt_full.png), [엑셀](wbs/wbs_gantt_full.xlsx)
+
 ## 업무 분담
 
 기기 기준으로 나눕니다. STM32 펌웨어는 moonsyu, Jetson(응용·커널)은 jiminw00가 맡고, 양쪽 결과물이 모두 필요한 작업은 함께 합니다.

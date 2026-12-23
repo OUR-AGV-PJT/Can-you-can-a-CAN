@@ -50,3 +50,9 @@
 {"id": 50, "text": "노랑 구역에 세워 두자", "expect": {"action": "park", "color": "yellow", "slot": null, "avoid": []}, "set": "unseen"}
 {"id": 51, "text": "파란 칸 말고 빨간 데다 대", "expect": {"action": "park", "color": "red", "slot": null, "avoid": ["blue"]}, "set": "unseen"}
 {"id": 52, "text": "start", "expect": {"action": "resume", "color": null, "slot": null, "avoid": []}, "set": "unseen"}
+{"id": 53, "text": "보라색 하네 주하해", "expect": {"action": "park", "color": "purple", "slot": null, "avoid": []}, "set": "unseen"}
+{"id": 54, "text": "빨간색 칸에 주하해", "expect": {"action": "park", "color": "red", "slot": null, "avoid": []}, "set": "unseen"}
+{"id": 55, "text": "주황색 칸에 추천해", "expect": {"action": "park", "color": "orange", "slot": null, "avoid": []}, "set": "unseen"}
+{"id": 56, "text": "파란색 하네 주자해", "expect": {"action": "park", "color": "blue", "slot": null, "avoid": []}, "set": "unseen"}
+{"id": 57, "text": "포라색 칸에 주차해", "expect": {"action": "park", "color": "purple", "slot": null, "avoid": []}, "set": "unseen"}
+{"id": 58, "text": "초록색 칸에 뭐가 있어", "expect": {"action": "unknown", "color": null, "slot": null, "avoid": []}, "set": "unseen"}

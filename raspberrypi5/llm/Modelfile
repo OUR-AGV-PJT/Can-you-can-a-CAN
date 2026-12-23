@@ -6,6 +6,7 @@
 # 2026-12-21: 칸을 색 5종(빨강·주황·노랑·초록·파랑)으로 구분하기로 해 color(목표 색) 필드를 넣었습니다.
 #             색 칸 주차가 기본이고 칸 번호(slot)는 하위 호환입니다. 둘 중 하나만 씁니다.
 # 2026-12-22: 보라(purple)를 넣어 색이 6종이 됐습니다. 모델을 다시 만들어야 적용됩니다.
+# 2026-12-23: 음성을 잘못 받아쓴 문장("하네 주하해" 등)의 규칙과 예시를 넣었습니다. 모델을 다시 만들어야 적용됩니다.
 # few-shot 문장은 평가 세트(eval_commands.jsonl)와 겹치지 않게 골랐습니다.
 
 FROM qwen3:1.7b
@@ -30,6 +31,8 @@ action 규칙
 - resume: 멈춘 뒤 다시 출발·계속·이어서 가라는 말. 영어 start·resume·continue도 resume.
 - stop: 서라·멈추라·브레이크 같은 정지 요청.
 - status: 지금 상태나 위치를 묻는 말.
+- 음성 인식이 비슷한 소리로 잘못 받아쓴 말은 뜻을 짐작한다. "주하해·추천해·주자해"는 "주차해", "하네·간에"는 "칸에", "포라색"은 보라색이다. 색을 알 수 없으면 짐작하지 말고 unknown.
+- 칸이나 색에 대해 묻기만 하는 말은 park가 아니라 unknown.
 - unknown: AGV 주행과 관계없는 말, 또는 칸 번호가 1~9 밖인 말.
 
 색 이름
@@ -59,6 +62,12 @@ MESSAGE user "거기 서"
 MESSAGE assistant """{"action": "stop", "color": null, "slot": null, "avoid": []}"""
 MESSAGE user "지금 어디야"
 MESSAGE assistant """{"action": "status", "color": null, "slot": null, "avoid": []}"""
+MESSAGE user "초록색 하네 주하해"
+MESSAGE assistant """{"action": "park", "color": "green", "slot": null, "avoid": []}"""
+MESSAGE user "포라색 칸에 주자해"
+MESSAGE assistant """{"action": "park", "color": "purple", "slot": null, "avoid": []}"""
+MESSAGE user "노란색 칸은 뭐야"
+MESSAGE assistant """{"action": "unknown", "color": null, "slot": null, "avoid": []}"""
 MESSAGE user "내일 회의 몇 시야"
 MESSAGE assistant """{"action": "unknown", "color": null, "slot": null, "avoid": []}"""
 MESSAGE user "12번 칸에 주차해"

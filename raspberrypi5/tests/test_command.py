@@ -126,6 +126,28 @@ def test_llm_error_is_unknown():
     assert cmd.kind == "unknown" and cmd.error.startswith("LLM")
 
 
+@pytest.mark.parametrize("text", ["보라색 하네 주하해", "보라색 칸에 주하해", "포라색 칸에 주차해"])
+def test_misheard_text_goes_to_llm(text):
+    """규칙이 이해하지 못한 문장은 LLM이 처리. LLM이 꺼져 있으면 재질문"""
+    llm = FakeLlm('{"action": "park", "color": "purple", "slot": null, "avoid": []}')
+    cmd = CommandParser(llm).parse(text)
+    assert (cmd.kind, cmd.action, cmd.color, cmd.used_llm) == ("goal", "park", "purple", True)
+    assert CommandParser(None).parse(text).kind == "unknown"
+
+
+def test_llm_cannot_change_target_in_text():
+    """문장에 있는 색·칸과 다른 목표를 LLM이 고르면 버림"""
+    red = FakeLlm('{"action": "park", "color": "red", "slot": null, "avoid": []}')
+    assert CommandParser(red).parse("보라색 하네 주하해").kind == "unknown"
+    assert CommandParser(FakeLlm('{"action": "park", "slot": 5}')).parse("3번 칸 추천해").kind == "unknown"
+
+
+def test_negative_text_never_goes_to_llm():
+    llm = FakeLlm('{"action": "park", "color": "green", "slot": null, "avoid": []}')
+    cmd = CommandParser(llm).parse("초록색 칸에 주차하지 마")
+    assert cmd.kind == "unknown" and not cmd.used_llm
+
+
 def test_no_llm_unknown():
     assert CommandParser(None).parse("오늘 날씨 어때").kind == "unknown"
 

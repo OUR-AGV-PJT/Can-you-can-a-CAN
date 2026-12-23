@@ -5,7 +5,7 @@
   2. 규칙 해석: "주황색 칸에 주차해", "3번 칸에 주차해", "빨간 칸 피해", "출발" 같은 자주 쓰는 문장은
      규칙으로 바로 바꿉니다. 목표는 색 칸(빨강·주황·노랑·초록·파랑·보라)이 기본이고 칸 번호는 하위 호환입니다.
      Pi 5 로컬 LLM이 평균 6초 걸리므로(SAYPARK.md 8장) 지연을 줄이는 목적입니다.
-  3. LLM 해석: 규칙에 맞지 않으면 Ollama(agv-qwen3)에 물어 JSON을 받습니다.
+  3. LLM 해석: 규칙으로 이해하지 못한 문장("보라색 하네 주하해"처럼 음성을 잘못 받아쓴 문장 포함)은 Ollama(agv-qwen3)에 물어 JSON을 받습니다.
      llm.remote_host(원격 LLM 서버, #128)가 있으면 먼저 부르고, 끊기거나 느리면 Pi 5 로컬 Ollama로
      자동 전환합니다(llm_client.FallbackLlm). 어느 쪽이 답했는지는 Command.llm_source에 남깁니다.
   4. 검사: action·목표 색·칸 번호·피할 색 이름을 protocol.check_goal로 확인하고, 맞지 않으면 unknown(재질문)입니다(#107).
@@ -19,6 +19,8 @@ from . import protocol
 from .llm_client import SOURCE_LOCAL, SOURCE_REMOTE, FallbackLlm, LlmError, OllamaClient, make_llm   # noqa: F401  (OllamaClient는 다른 곳에서 씀)
 
 log = logging.getLogger("saypark.command")
+
+NO_PARK = "주차하라는 말이 없음"      # 색·칸은 알지만 할 일을 모르는 문장. LLM이 켜져 있으면 LLM에 다시 물음
 
 STOP_KEYWORDS = ("정지", "멈춰", "멈춤", "멈추", "스톱", "그만", "stop", "브레이크")
 # "서"는 "서쪽·서비스·서울"에도 들어가므로 낱자로 찾지 않고 정지로 쓰이는 꼴만 봅니다.
@@ -222,7 +224,7 @@ def parse_rules(text):
         return Command("unknown", text=text, error="하지 말라는 말이 있음")
     asked = any(w in t for w in PARK_WORDS) or _MOVE_RE.search(t) or is_color_stop(t)
     if targets and not asked:
-        return Command("unknown", text=text, error="주차하라는 말이 없음")
+        return Command("unknown", text=text, error=NO_PARK)
     if targets:
         # 색 목표가 기본. 칸 번호가 같이 나와도 색으로 찾습니다.
         if len(targets) > 1:
@@ -233,7 +235,7 @@ def parse_rules(text):
         if not protocol.SLOT_MIN <= slot <= protocol.SLOT_MAX:
             return Command("unknown", text=text, error="칸 번호 범위 밖: {}".format(slot))
         if not asked and not _SLOT_STOP_RE.search(t):
-            return Command("unknown", text=text, error="주차하라는 말이 없음")
+            return Command("unknown", text=text, error=NO_PARK)
         return Command("goal", "park", slot, avoid, text)
     if avoid:
         return Command("goal", "avoid", None, avoid, text)
@@ -275,6 +277,16 @@ def from_json(obj, text, source="llm"):
     return Command("goal", action, slot, avoid, text, used_llm=True, source=source, color=color)
 
 
+def same_target(cmd, text):
+    """LLM이 고른 목표가 문장에 나온 색·칸 번호와 맞는지. 다르면 엉뚱한 칸으로 가지 않게 버립니다.
+    문장에서 색·번호를 찾지 못했으면("포라색", "셋째") LLM의 답을 믿습니다."""
+    t = normalize(text)
+    colors, slot = find_colors(t), find_slot(t)
+    if cmd.color is not None:
+        return not colors or cmd.color in colors
+    return cmd.slot == slot if slot is not None else not colors or bool(cmd.avoid)
+
+
 def extract_json(reply):
     """LLM 답에서 첫 번째 {...}를 꺼냅니다 (앞뒤 설명 문장 무시)."""
     start = reply.find("{")
@@ -303,7 +315,7 @@ class CommandParser(object):
         if is_stop_keyword(text):
             return Command("stop", "stop", text=text, source="keyword")
         rule = parse_rules(text)
-        if rule is not None:
+        if rule is not None and not (self.use_llm and rule.error == NO_PARK):
             rule.source = "rules"
             return rule
         if not self.use_llm:
@@ -324,5 +336,8 @@ class CommandParser(object):
         except ValueError as error:     # JSON이 아니거나 깨짐 → 재질문 (서버 장애가 아니므로 전환 안 함)
             log.warning("LLM 답 해석 실패(%s): %r", source, reply)
             cmd = Command("unknown", text=text, used_llm=True, error="LLM 실패: {}".format(error), source=source)
+        if cmd.action == "park" and not same_target(cmd, text):
+            log.warning("LLM 목표가 문장과 다름: %r → %s", text, cmd)
+            cmd = Command("unknown", text=text, used_llm=True, error="LLM 목표가 문장의 색·칸과 다름", source=source)
         cmd.llm_fallback = fallback
         return cmd

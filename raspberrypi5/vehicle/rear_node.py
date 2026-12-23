@@ -1,7 +1,8 @@
 """후방 카메라 전용 칸 인식 노드 (실차 시험용).
 저장소 saypark_pi를 그대로 쓰고 카메라 입력만 바꿈: camera-stream 영상, 180도 회전.
 칸은 AI 모델(saypark_pi/slotnet)이 색별로 나눈 화면에서만 찾음. 색 목록도 모델의 것을 씀. 흰 바닥 색 보정은 길·매트 끝선 계산에만 씀.
-명령 문장은 /tmp/saypark_cmd 파일에 쓰면 읽어서 처리."""
+명령 문장은 /tmp/saypark_cmd 파일에 쓰면 읽어서 처리.
+규칙으로 이해하지 못한 문장은 LLM(Ollama agv-qwen3)이 해석. Ollama가 꺼져 있으면 재질문."""
 import json, logging, os, shutil, sys, threading, time, urllib.request
 import cv2, numpy as np
 import paho.mqtt.client as mqtt
@@ -144,6 +145,15 @@ class RearDetector(vision.ModelSlotDetector):
         return o
 
 
+def warm_llm(llm):
+    """첫 명령이 모델을 읽는 시간만큼 늦어지지 않게 미리 한 번 부름. 실패해도 노드는 그대로 동작"""
+    try:
+        t = time.monotonic(); llm.generate('지금 어디야')
+        logging.info('LLM 준비 %.1f초', time.monotonic() - t)
+    except Exception as x:
+        logging.warning('LLM 사용 불가, 규칙으로만 해석: %s', x)
+
+
 if __name__ == '__main__':
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(message)s')
     shutil.rmtree(OUT, ignore_errors=True); os.makedirs(OUT)
@@ -151,7 +161,9 @@ if __name__ == '__main__':
     det = RearDetector(full_area_ratio=0.02)
     cam = StreamCamera()
     det.pose = PoseSender(cam)
-    node = SayParkNode(MqttLink('pi5', '127.0.0.1'), command.CommandParser(use_llm=False), voice.PrintTts(), det, cam)
+    llm = command.make_llm(remote_host=os.environ.get('LLM_REMOTE_HOST'))
+    threading.Thread(target=warm_llm, args=(llm,), daemon=True).start()
+    node = SayParkNode(MqttLink('pi5', '127.0.0.1'), command.CommandParser(llm), voice.PrintTts(), det, cam)
     det.node = node
     time.sleep(1.5)
     node.start()
