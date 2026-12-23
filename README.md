@@ -103,19 +103,61 @@
 
 ### 6.2 애플리케이션 아키텍처
 
-![애플리케이션 아키텍처](docs/architecture/app_architecture.png)
+장치마다 한 장씩 나눠 그렸습니다. 상자는 프로그램 구성 요소, 화살표 옆 글자는 주고받는 데이터입니다. 그림은 12-23 코드 기준입니다.
 
-초록 실선은 동작을 확인한 부분, 주황 점선은 진행 중이거나 연결·확인하기 전인 부분입니다.
+#### Web
 
-- **STM32**: AUTOSAR Classic을 참고해 App / RTE / BSW / MCAL로 나눈 구조입니다. 인증받은 AUTOSAR 스택은 아닙니다.
-  - App: `Monitor`, `SafetyMgr`, `DriveCtrl`
-  - BSW: `Com`, `IoHwAb`, `Dem`, `Dcm`, `Os`, `EcuM`. `NvM`은 구현 전
-- **Jetson**: `saypark_bridge`(주차 순서), `agv13`(길 인식·주행), `agv_can`(CAN 게이트웨이), `agv_logger`(로그)
-- **Pi 5**: `command`(명령 해석), `vision`(칸 인식), `voice`(음성), `app`(전체 관리), `mqtt_link`(통신)
-- **웹**: 화면 → 저장소(store) → Firestore 순서로 명령을 저장하고 상태를 구독
-- **Qt**: 버튼 명령을 Firestore에 기록. 차로 보내는 기능은 구현 전
-- 이름 뒤 별표(*)는 그림을 그릴 때 main에 없던 코드입니다.
-- 확대용: [SVG](docs/architecture/app_architecture.svg), 그림 생성: [make_app.py](docs/architecture/make_app.py)
+![Web 애플리케이션 아키텍처](docs/architecture/app_web.png)
+
+- 화면(View) → 상태 관리(Pinia Store) → 서비스(Service) 순서로 연결
+- 명령은 Firestore에 저장하고, 차량 상태와 주행 로그는 실시간으로 구독
+- 날씨·장소 요청은 Express 서버가 외부 API로 전달
+- 확대용: [SVG](docs/architecture/app_web.svg)
+
+#### Firebase
+
+![Firebase 애플리케이션 아키텍처](docs/architecture/app_firebase.png)
+
+- `commandTable`: 명령과 처리 결과, `sensingTable`: 실시간 차량 상태
+- `vehicleLogs`: 사건 기록, `vehicleRuns`: 주행별 결과와 센서 값
+- 보안 규칙: 주행 명령은 관리자만, 정지 명령은 모든 회원이 보낼 수 있음
+- 확대용: [SVG](docs/architecture/app_firebase.svg)
+
+#### Raspberry Pi 5
+
+![Raspberry Pi 5 애플리케이션 아키텍처](docs/architecture/app_raspberrypi5.png)
+
+- `web_bridge`(웹 명령 수신, 상태 저장), `command`(명령 해석), `app`(명령·칸 정보 전달)
+- `rear_node`·`slotnet`: 후방 카메라 영상에서 AI로 주차 칸 인식
+- `log_hook`: 주행 로그를 정리해 Firestore에 저장. MQTT 브로커(mosquitto)도 Pi 5에서 실행
+- 차에서 실행하는 프로그램은 LLM을 끄고 규칙으로만 명령을 해석합니다. 그래서 `llm_client`는 그림에 없습니다.
+- 확대용: [SVG](docs/architecture/app_raspberrypi5.svg)
+
+#### Jetson Nano
+
+![Jetson Nano 애플리케이션 아키텍처](docs/architecture/app_jetson.png)
+
+- `agv13`(`segment`, `controller`, `pilot`): 앞 카메라로 길을 인식하고 조향 계산
+- `saypark_bridge`(`bridge`, `navigator`): MQTT 송수신, 주차 단계 판단
+- `web_go`·`bump_drive`: 명령 실행과 길 주행, `rear_park`·`color_park`: 방향 맞춤과 후진 주차
+- `pjt13_can`: STM32와 CAN 송수신, `drive_log`: 주행 기록 전송
+- 확대용: [SVG](docs/architecture/app_jetson.svg)
+
+#### STM32
+
+![STM32 애플리케이션 아키텍처](docs/architecture/app_stm32.png)
+
+- AUTOSAR Classic을 참고해 App / RTE / BSW / MCAL로 나눈 구조입니다. 인증받은 AUTOSAR 스택은 아닙니다.
+- App: `Monitor`, `SafetyMgr`, `DriveCtrl`
+- BSW: `Com`, `IoHwAb`, `Dem`, `Dcm`, `Os`, `EcuM`. `NvM`은 구현 전
+- 확대용: [SVG](docs/architecture/app_stm32.svg)
+
+#### 그림에 넣지 않은 부분
+
+- Qt 리모컨은 버튼 명령을 Firestore에 기록하지만, 차로 보내는 기능은 구현 전입니다.
+- BLE 연결과 Pi 5의 마이크·스피커는 실제 동작을 확인하기 전입니다.
+- 웹의 AI 채팅은 현재 Firebase 프로젝트에서 동작하지 않습니다.
+- 모든 장치를 한 장에 담은 12-22 그림: [전체 구성](docs/architecture/app_architecture.png)
 
 ## 7. 추후 개선 사항
 
