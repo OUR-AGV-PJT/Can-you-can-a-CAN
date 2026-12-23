@@ -9,7 +9,7 @@
 
 ![WBS 간트차트](wbs/wbs_gantt_summary.png)
 
-- 2026-12-23 기준입니다. W1~W3의 완료는 moonsyu 확인 기준이며, 이슈 일부는 아직 열려 있습니다. "대기"는 연결된 커밋이 없는 작업입니다.
+- 2026-12-23 기준입니다. "완료"는 이슈를 닫은 작업, "대기"는 이슈가 열려 있는 작업입니다. W1~W3에 남아 있던 이슈 32개는 12-23에 moonsyu 확인으로 한꺼번에 닫았습니다.
 - 날짜는 W1~W3은 계획, W4는 실제 커밋 기준입니다.
 - 요약(1.1 단계까지): [이미지](wbs/wbs_gantt_summary.png), [엑셀](wbs/wbs_gantt_summary.xlsx)
 - 전체 작업: [이미지](wbs/wbs_gantt_full.png), [엑셀](wbs/wbs_gantt_full.xlsx)
