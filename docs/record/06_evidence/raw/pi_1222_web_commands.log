@@ -1,0 +1,6 @@
+2026-12-22 17:48:41,957 음성 '빨간색 칸에 주차해' → Command({'kind': 'goal', 'action': 'park', 'color': 'red'}) (OK, rules, 0ms)
+2026-12-22 17:49:25,925 웹 명령 '빨간색 칸에 주차해' → done (주차를 마쳤습니다.)
+2026-12-22 17:52:42,018 음성 '주황색 칸에 주차해' → Command({'kind': 'goal', 'action': 'park', 'color': 'orange'}) (OK, rules, 0ms)
+2026-12-22 17:52:48,692 음성 '정지' → Command({'kind': 'stop', 'action': 'stop', 'color': None}) (KEYWORD_STOP, keyword, 0ms)
+2026-12-22 17:52:48,905 웹 명령 '정지' → done (차가 멈췄습니다.)
+2026-12-22 17:52:48,905 웹 명령 '주황색 칸에 주차해' → canceled (정지했습니다.)

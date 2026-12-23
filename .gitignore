@@ -104,6 +104,7 @@ logs/
 *.sr
 # 시험 결과로 남길 로그는 docs/results/ 아래에 두면 추적 (#69, #81)
 !docs/results/**/*.log
+!docs/record/06_evidence/raw/*.log
 
 # 시연 영상 (용량이 커서 저장소 대신 링크로 공유, #81)
 *.mp4
