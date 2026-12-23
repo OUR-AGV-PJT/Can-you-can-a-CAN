@@ -80,7 +80,7 @@
 ### 자세한 자료
 
 - 구현과 결과: [구현 과정](docs/record/02_implementation/README.md), [기능 개선](docs/record/03_improvement/README.md), [시험 결과](docs/record/04_results/README.md)
-- 실차: [실차 주행·주차 과정](docs/record/05_vehicle/README.md), [대화 순서](docs/record/05_vehicle/conversation.md)
+- 실차: [실차 주행·주차 과정](docs/record/05_vehicle/README.md), [대화 순서](docs/record/05_vehicle/conversation.md), [통신 구간별 증거](docs/record/06_evidence/README.md)
 - 코드별 실행 방법: [실차 Jetson](jetson/vehicle/README.md), [실차 Pi 5](raspberrypi5/vehicle/README.md), [jetson](jetson/README.md), [jetson/saypark](jetson/saypark/README.md), [raspberrypi5](raspberrypi5/README.md), [AGV](AGV/README.md)
 
 ## 6. 아키텍처
@@ -96,7 +96,7 @@
 - **Jetson Nano**: 앞 카메라로 길 따라 주행, 주차 순서 관리
 - **STM32**: 모터 구동. 장애물이나 통신 끊김이 있으면 스스로 정지
 - **통신**: Pi 5 ↔ Jetson은 Wi-Fi(MQTT), Jetson ↔ STM32는 CAN 500kbit/s
-- 그림은 12-22 오후 3시 기준이라 웹 명령 주행, 칸 인식 AI, 주행 기록 저장이 완료로 표시되지 않았습니다.
+- 그림은 12-23 기준입니다. Qt 리모컨 명령만 차와 연결되지 않았습니다.
 - 확대용: [SVG](docs/architecture/agv_architecture.svg)
 
 ### 6.2 애플리케이션 아키텍처
