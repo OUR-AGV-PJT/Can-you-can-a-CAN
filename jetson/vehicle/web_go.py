@@ -23,10 +23,13 @@ class CarBridge(SayParkBridge):
     car = None
 
     def __init__(self, *a, **k):
+        self.goal_after = None  # 복구 후 첫 Pi 하트비트 시각
         self.clk, self.tick_t = collections.deque(maxlen=50), time.monotonic()
         super(CarBridge, self).__init__(*a, **k)
 
     def _on_heartbeat(self, msg, t):
+        if self.goal_after is None and self.car and self.car.recovered:
+            self.goal_after = msg['ts']
         self.clk.append(msg['ts'] - time.monotonic())
         super(CarBridge, self)._on_heartbeat(msg, t)
 
@@ -45,6 +48,8 @@ class CarBridge(SayParkBridge):
             c.n += 1
             late = max(self.clk) - (msg['ts'] - time.monotonic()) if self.clk else 0
             why = c.blocker()
+            if not why and c.recovered and (self.goal_after is None or msg['ts'] <= self.goal_after):
+                why = '복구 후 새 명령을 보내 주세요.'
             if not why and late > LATE:
                 why = '명령이 %.1f초 늦게 도착해 실행하지 않았습니다.' % late
             if not why and (msg['action'] == 'avoid' or msg.get('avoid')):
@@ -117,6 +122,8 @@ class Session(object):
         self.drive_sec, self.n, self.order, self.ans, self.end, self.last, self.closing = drive_sec, 0, None, None, None, 'ready', False
         self.started, self.run, self.on_drive = False, None, lambda d: None
         self.unlock, self.good, self.tried, self.fixing, self.lock_text = None, None, -99.0, False, ''
+        self.manual_fault = None
+        self.recovered = False
         br.car = self
 
     # ------------------------------------------------------------ Pi 5로 보내는 정보
@@ -141,8 +148,12 @@ class Session(object):
             return '이미 움직이는 중입니다. 정지한 뒤 다시 보내 주세요.'
         if not h.trace or t - h.trace[-1][0] > CAN_STALE:
             return '모터 제어기(STM32)와 연결이 끊겼습니다.'
+        if h.estop in ((1, 4), (1, 5)):
+            return '차량 자세와 주변 확인 후 B1을 2초 이상 눌렀다가 떼세요.'
         if h.estop[0] and h.estop[1] != 3:
             return '비상정지 상태입니다: %s' % CAUSE.get(ESTOP_NAMES.get(h.estop[1]), h.estop[1])
+        if self.manual_fault:
+            return '모터 제어기의 정상 복귀를 확인하고 있습니다.'
         if self.fixing or h.ecu[0] == 3:
             return self.lock_text or '앞쪽 거리 센서가 끊겨 차가 잠겼습니다. 센서가 10초 동안 정상이면 자동으로 풀립니다.'
         if h.dist is None or h.dist < 100:
@@ -161,6 +172,25 @@ class Session(object):
     def recover(self, now):
         """초음파 센서가 끊겨 STM32가 잠겼을 때, 차가 서 있고 센서가 10초 이어서 정상이면 STM32를 다시 시작해 풂"""
         h = self.hw
+        # 0x010의 기울기·충격 원인은 ST-Link 자동 재시작 대상에서 제외.
+        estop = h.estop
+        if estop in ((1, 4), (1, 5)):
+            self.manual_fault = 'STM32 비상정지 원인 %d' % estop[1]
+            self.good = None
+            return
+        if self.manual_fault:
+            with self.br._lock:
+                if (self.order or h.enabled or h.ecu != (1, 0) or h.estop != (0, 0)
+                        or h.applied != (0, 0) or not h.trace or now - h.trace[-1][0] > CAN_STALE):
+                    return
+                h.stop()
+                if h.fault == self.manual_fault:
+                    h.fault = None
+                self.br.goal_after = None
+                self.recovered = True
+                self.manual_fault = None
+                self.say('STM32 고장 해제 확인, 새 명령 대기')
+            return
         if h.ecu[0] != 3:
             self.good, self.lock_text = None, ''
             return
@@ -276,6 +306,11 @@ def make_unlock(AC, stlink_min):
         try:
             L.connect()
             r = L.read(AC.DEM_RECORDS, 56)
+            # 링크 주소가 달라진 펌웨어에서는 임의 RAM을 정상 DTC로 오인하지 않는다.
+            codes = (0xC10000, 0x500100, 0x500200, 0x500300, 0x500400, 0x500500, 0xC07300)
+            if len(r) != 56 or any(int.from_bytes(r[i*8:i*8+4], 'little') != code
+                                   for i, code in enumerate(codes)):
+                return '펌웨어의 고장 기록 주소를 확인해 주세요.'
             bad = [AC.NAMES[i] for i in range(2, 7) if r[i * 8 + 4] & 9]
             if bad:
                 return '차량 고장(%s)으로 잠겨 있습니다. 차량을 확인해 주세요.' % ', '.join(bad)

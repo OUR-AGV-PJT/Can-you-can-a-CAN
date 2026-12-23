@@ -11,6 +11,8 @@
 
 #include "Std_Types.h"
 
+boolean IoHwAb_RecoveryPressed(void);
+
 /* IMU 측정값 */
 typedef struct {
 	sint16	rollDeci;			// 차체 롤 (0.1 deg, 장착 각도 보정 뒤, +: 오른쪽으로 기울어짐)

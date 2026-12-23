@@ -1,9 +1,13 @@
 /* SafetyMgr — 안전 상태 관리 (App) */
 #include "SafetyMgr.h"
 #include "SafetyMgr_Cfg.h"
+#include "Monitor_Cfg.h"
 
 /* 한 주기에 읽은 입력 */
 typedef struct {
+	boolean monitorOk;
+	boolean neutral;
+	uint32 cmdAge;
 	boolean	hbOk;				// 하트비트 정상 (받은 적 있고 200ms 미만)
 	boolean	cmdDrive;			// 유효한 주행 명령이 STOP이 아님
 	boolean	cmdStop;			// 유효한 주행 명령이 STOP (해제 명령)
@@ -84,12 +88,16 @@ static void safety_check_command(safety_InputType *in)
 
 	in->cmdDrive = FALSE;
 	in->cmdStop = FALSE;
+	in->neutral = FALSE;
+	in->cmdAge = SAFETYMGR_CMD_TIMEOUT_MS;
 	if ((Rte_Read_DriveCmd(&cmd) != E_OK) || (Rte_Read_DriveCmdAgeMs(&age) != E_OK)
 			|| (age >= SAFETYMGR_CMD_TIMEOUT_MS)) {
 		return;
 	}
 	if (cmd.mode == RTE_DRIVEMODE_STOP) {
 		in->cmdStop = TRUE;
+		in->neutral = (cmd.speedPct == 0) && (cmd.steeringPct == 0);
+		in->cmdAge = age;
 	}
 	else {
 		in->cmdDrive = TRUE;
@@ -100,7 +108,7 @@ static void safety_check_command(safety_InputType *in)
 /* 고장 이벤트가 지금 고장 중인지 */
 static boolean safety_fault_active(Rte_FaultIdType id)
 {
-	boolean active = FALSE;
+	boolean active = TRUE;
 
 	(void)Rte_Read_FaultActive(id, &active);
 	return active;
@@ -122,9 +130,11 @@ static void safety_read_inputs(safety_InputType *in)
 		in->stopRequest = TRUE;
 	}
 
+	in->monitorOk = FALSE;
 	in->tilt = FALSE;
 	in->collision = FALSE;
 	if (Rte_Read_MonitorStatus(&mon) == E_OK) {
+		in->monitorOk = !mon.imuFault;
 		in->tilt = mon.tilt;
 		in->collision = mon.collision;
 	}
@@ -232,13 +242,113 @@ static void safety_step_estop(const safety_InputType *in)
 }
 
 
-/* FAULT: 고장코드가 지워지고 고장·기울어짐이 모두 해소되어야 READY */
+/* 자세·충격 FAULT만 현장 확인 가능. 저장된 Dem 이력은 지우지 않는다. */
+typedef enum {
+	REC_WAIT_UP, REC_IDLE, REC_HOLD, REC_WAIT_RELEASE, REC_RELEASE, REC_WAIT_STOP
+} safety_RecoveryPhase;
+
+static safety_RecoveryPhase recovery;
+static uint32 recoverySince;
+static uint32 recoveryLast;
+
+static boolean safety_recovery_safe(const safety_InputType *in)
+{
+	Rte_ImuDataType imu;
+	uint16 distance;
+
+	if (((safety_cause != RTE_ESTOP_COLLISION) && (safety_cause != RTE_ESTOP_TILT))
+		|| !in->hbOk || !in->neutral || !in->monitorOk || in->tilt || in->collision
+		|| in->sensorFault || in->ultraFault || safety_obstacle
+		|| (Rte_Read_FrontDistanceMm(&distance) != E_OK) || (distance < SAFETYMGR_CLEAR_DIST_MM)
+		|| (Rte_Read_ImuData(&imu) != E_OK)) {
+		return FALSE;
+	}
+	/* Monitor의 지속시간 판정 전이라도 다시 기울거나 충격이 발생한 경우 취소 */
+	return (imu.attitude.rollDeci > -MONITOR_TILT_OFF_DECI)
+		&& (imu.attitude.rollDeci < MONITOR_TILT_OFF_DECI)
+		&& (imu.attitude.pitchDeci > -MONITOR_TILT_OFF_DECI)
+		&& (imu.attitude.pitchDeci < MONITOR_TILT_OFF_DECI)
+		&& (imu.accelMilliG <= (MONITOR_ONE_G_MILLI + MONITOR_SHOCK_MILLI_G));
+}
+
+static void safety_reset_button(uint32 now)
+{
+	recovery = REC_WAIT_UP;
+	recoverySince = now;
+	recoveryLast = now;
+}
+
+/* 10ms 비차단 폴링. 버튼을 이미 누른 채 FAULT 진입하거나 입력이 끊기면 다시 시작. */
+static boolean safety_local_recovery(const safety_InputType *in)
+{
+	uint32 now = Rte_Call_GetTimeMs();
+	uint32 elapsed = now - recoverySince;
+	boolean down = Rte_Read_RecoveryPressed();
+
+	if (!safety_recovery_safe(in) || ((now - recoveryLast) > 3u * SAFETYMGR_PERIOD_MS)) {
+		safety_reset_button(now);
+		return FALSE;
+	}
+	recoveryLast = now;
+	switch (recovery) {
+	case REC_WAIT_UP:
+		if (down) {
+			recoverySince = now;
+		} else if (elapsed >= SAFETYMGR_BUTTON_DEBOUNCE_MS) {
+			recovery = REC_IDLE;
+		}
+		break;
+	case REC_IDLE:
+		if (down) {
+			recoverySince = now;
+			recovery = REC_HOLD;
+		}
+		break;
+	case REC_HOLD:
+		if (elapsed >= SAFETYMGR_BUTTON_HOLD_MS) {
+			recovery = down ? REC_WAIT_RELEASE : REC_RELEASE;
+			recoverySince = now;
+		} else if (!down) {
+			safety_reset_button(now);
+		}
+		break;
+	case REC_WAIT_RELEASE:
+		if (!down) {
+			recoverySince = now;
+			recovery = REC_RELEASE;
+		}
+		break;
+	case REC_RELEASE:
+		if (down) {
+			recovery = REC_WAIT_RELEASE;
+		} else if (elapsed >= SAFETYMGR_BUTTON_DEBOUNCE_MS) {
+			recoverySince = now;
+			recovery = REC_WAIT_STOP;
+		}
+		break;
+	case REC_WAIT_STOP:
+		/* 해제 이후 수신한 중립 STOP만 인정. 별도 STOP_REQUEST는 그대로 유지. */
+		if (down || (elapsed >= SAFETYMGR_CMD_TIMEOUT_MS)) {
+			safety_reset_button(now);
+		} else if (in->cmdAge < elapsed) {
+			return TRUE;
+		}
+		break;
+	default:
+		safety_reset_button(now);
+		break;
+	}
+	return FALSE;
+}
+
+/* 기존 진단 해제 또는 B1 현장 확인 */
 static void safety_step_fault(const safety_InputType *in)
 {
 	boolean stored = TRUE;
 
 	(void)Rte_Read_FaultStored(&stored);
-	if ((stored == FALSE) && (in->sensorFault == FALSE) && (in->tilt == FALSE) && (in->collision == FALSE)) {
+	if (safety_local_recovery(in) || ((stored == FALSE) && !in->sensorFault
+			&& in->monitorOk && !in->ultraFault && !in->tilt && !in->collision)) {
 		safety_state = RTE_SAFETY_READY;
 		safety_cause = RTE_ESTOP_NONE;
 	}
@@ -296,6 +406,9 @@ void SafetyMgr_Run10ms(void)
 	safety_InputType in;
 
 	safety_read_inputs(&in);
+	if (safety_state != RTE_SAFETY_FAULT) {
+		safety_reset_button(Rte_Call_GetTimeMs());
+	}
 
 	switch (safety_state) {
 	case RTE_SAFETY_INIT:

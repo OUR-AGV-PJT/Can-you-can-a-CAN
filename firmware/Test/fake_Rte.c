@@ -9,6 +9,8 @@ void fake_rte_reset(void)
 {
 	uint8 i;
 
+	fake_rte.nowMs = 0u;
+	fake_rte.pressed = FALSE;
 	fake_rte.hasHb = TRUE;
 	fake_rte.hbAgeMs = 10u;
 	fake_rte.hasCmd = TRUE;
@@ -210,5 +212,10 @@ Std_ReturnType Rte_Call_ReportFault(Rte_FaultIdType faultId, boolean failed)
 
 uint32 Rte_Call_GetTimeMs(void)
 {
-	return 0u;
+	return fake_rte.nowMs;
+}
+
+boolean Rte_Read_RecoveryPressed(void)
+{
+	return fake_rte.pressed;
 }

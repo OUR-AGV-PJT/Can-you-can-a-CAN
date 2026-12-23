@@ -7,6 +7,8 @@
 /* 시험이 정하는 입력과 기록되는 출력 */
 typedef struct {
 	/* 입력 (has*가 FALSE면 해당 Rte_Read는 E_NOT_OK) */
+	uint32 nowMs;
+	boolean pressed;
 	boolean					hasHb;
 	uint32					hbAgeMs;
 	boolean					hasCmd;

@@ -211,6 +211,9 @@ void Rte_Run10ms(void);
 Std_ReturnType Rte_Call_ReportFault(Rte_FaultIdType faultId, boolean failed);
 
 
+/* B1 현장 복구 버튼의 현재 입력 */
+boolean Rte_Read_RecoveryPressed(void);
+
 /* 부팅 후 경과 시간 (ms) */
 uint32 Rte_Call_GetTimeMs(void);
 

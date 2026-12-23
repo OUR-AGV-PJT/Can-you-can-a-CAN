@@ -13,6 +13,7 @@ static void run(uint32 n)
 	uint32 i;
 
 	for (i = 0u; i < n; i++) {
+		fake_rte.nowMs += SAFETYMGR_PERIOD_MS;
 		SafetyMgr_Run10ms();
 	}
 }
@@ -278,6 +279,136 @@ static void test_fault_requires_clear(void)
 }
 
 
+static void collision_fault(void)
+{
+	go_drive();
+	fake_rte.faultStored = TRUE;
+	fake_rte.monitor.collision = TRUE;
+	run(1u);
+	fake_rte.monitor.collision = FALSE;
+	fake_rte.cmd.mode = RTE_DRIVEMODE_STOP;
+	fake_rte.cmd.speedPct = 0;
+	run(5u);
+}
+
+static void press_release(void)
+{
+	fake_rte.pressed = TRUE;
+	run(205u);
+	TEST_ASSERT_EQUAL_UINT8(RTE_SAFETY_FAULT, fake_rte.outSafety);
+	fake_rte.pressed = FALSE;
+	run(8u);
+}
+
+static void test_manual_recovery_requires_new_command(void)
+{
+	collision_fault();
+	fake_rte.stop.active = TRUE;
+	fake_rte.hasStop = TRUE;
+	press_release();
+	TEST_ASSERT_EQUAL_UINT8(RTE_SAFETY_READY, fake_rte.outSafety);
+	TEST_ASSERT_EQUAL_UINT8(RTE_ECUSTATE_NORMAL, fake_rte.outEcu);
+	TEST_ASSERT_FALSE(fake_rte.outEstop.active);
+	TEST_ASSERT_TRUE(fake_rte.faultStored);
+	run(50u);
+	fake_rte.cmd.mode = RTE_DRIVEMODE_LANE_KEEP;
+	run(1u);
+	TEST_ASSERT_EQUAL_UINT8(RTE_SAFETY_READY, fake_rte.outSafety);
+	fake_rte.stop.active = FALSE;
+	run(1u);
+	TEST_ASSERT_EQUAL_UINT8(RTE_SAFETY_DRIVE, fake_rte.outSafety);
+}
+
+static void test_button_edges_and_fresh_stop(void)
+{
+	fake_rte.pressed = TRUE;
+	collision_fault();
+	press_release(); /* 고장 전부터 눌린 버튼 */
+	TEST_ASSERT_EQUAL_UINT8(RTE_SAFETY_FAULT, fake_rte.outSafety);
+	fake_rte.pressed = TRUE;
+	run(199u); /* 1990ms에 손을 뗌 */
+	fake_rte.pressed = FALSE;
+	run(6u);
+	TEST_ASSERT_EQUAL_UINT8(RTE_SAFETY_FAULT, fake_rte.outSafety);
+	fake_rte.pressed = TRUE;
+	run(201u);
+	fake_rte.pressed = FALSE;
+	run(2u);
+	fake_rte.pressed = TRUE;
+	run(2u);
+	fake_rte.pressed = FALSE;
+	run(4u);
+	fake_rte.cmdAgeMs = 80u;
+	run(7u);
+	TEST_ASSERT_EQUAL_UINT8(RTE_SAFETY_FAULT, fake_rte.outSafety);
+	fake_rte.cmdAgeMs = 0u;
+	run(1u);
+	TEST_ASSERT_EQUAL_UINT8(RTE_SAFETY_READY, fake_rte.outSafety);
+}
+
+static void test_button_rejects_unsafe_inputs(void)
+{
+	collision_fault();
+	fake_rte.cmd.mode = RTE_DRIVEMODE_LANE_KEEP;
+	press_release();
+	TEST_ASSERT_EQUAL_UINT8(RTE_SAFETY_FAULT, fake_rte.outSafety);
+	fake_rte.cmd.mode = RTE_DRIVEMODE_STOP;
+	fake_rte.hbAgeMs = 200u;
+	press_release();
+	TEST_ASSERT_EQUAL_UINT8(RTE_SAFETY_FAULT, fake_rte.outSafety);
+	fake_rte.hbAgeMs = 0u;
+	fake_rte.distMm = 49u;
+	press_release();
+	TEST_ASSERT_EQUAL_UINT8(RTE_SAFETY_FAULT, fake_rte.outSafety);
+	fake_rte.distMm = 500u;
+	run(30u);
+	fake_rte.imu.attitude.rollDeci = 260;
+	press_release();
+	TEST_ASSERT_EQUAL_UINT8(RTE_SAFETY_FAULT, fake_rte.outSafety);
+	fake_rte.imu.attitude.rollDeci = 0;
+	run(5u);
+	fake_rte.faultActive[RTE_FAULT_MOTOR_DRV] = TRUE;
+	press_release();
+	TEST_ASSERT_EQUAL_UINT8(RTE_SAFETY_FAULT, fake_rte.outSafety);
+}
+
+static void test_button_cancel_on_interruption(void)
+{
+	collision_fault();
+	fake_rte.pressed = TRUE;
+	run(150u);
+	fake_rte.hasImu = FALSE;
+	run(1u);
+	fake_rte.hasImu = TRUE;
+	press_release();
+	TEST_ASSERT_EQUAL_UINT8(RTE_SAFETY_FAULT, fake_rte.outSafety);
+	fake_rte.pressed = TRUE;
+	run(201u);
+	fake_rte.pressed = FALSE;
+	run(4u);
+	fake_rte.cmd.mode = RTE_DRIVEMODE_LANE_KEEP;
+	run(10u);
+	TEST_ASSERT_EQUAL_UINT8(RTE_SAFETY_FAULT, fake_rte.outSafety);
+}
+
+static void test_button_tilt_and_sensor_fault(void)
+{
+	test_tilt_in_drive();
+	fake_rte.faultStored = TRUE;
+	fake_rte.monitor.tilt = FALSE;
+	fake_rte.cmd.mode = RTE_DRIVEMODE_STOP;
+	fake_rte.cmd.speedPct = 0;
+	run(5u);
+	press_release();
+	TEST_ASSERT_EQUAL_UINT8(RTE_SAFETY_READY, fake_rte.outSafety);
+	fake_rte.faultActive[RTE_FAULT_IMU] = TRUE;
+	run(1u);
+	fake_rte.faultActive[RTE_FAULT_IMU] = FALSE;
+	run(5u);
+	press_release();
+	TEST_ASSERT_EQUAL_UINT8(RTE_SAFETY_FAULT, fake_rte.outSafety);
+}
+
 int main(void)
 {
 	UNITY_BEGIN();
@@ -297,5 +428,10 @@ int main(void)
 	RUN_TEST(test_ultrasonic_fault);
 	RUN_TEST(test_tilt_in_drive);
 	RUN_TEST(test_fault_requires_clear);
+	RUN_TEST(test_manual_recovery_requires_new_command);
+	RUN_TEST(test_button_edges_and_fresh_stop);
+	RUN_TEST(test_button_rejects_unsafe_inputs);
+	RUN_TEST(test_button_cancel_on_interruption);
+	RUN_TEST(test_button_tilt_and_sensor_fault);
 	return UNITY_END();
 }

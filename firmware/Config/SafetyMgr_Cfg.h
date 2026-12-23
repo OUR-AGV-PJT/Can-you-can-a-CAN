@@ -10,4 +10,7 @@
 #define SAFETYMGR_CLEAR_DIST_MM		(70u)	// 이 거리 이상이 되어야 장애물 해소 (히스테리시스)
 #define SAFETYMGR_CLEAR_TIME_MS		(200u)	// 해소 거리가 이 시간 이어져야 해소 (측정 3번 이상, 한 번 튄 값으로 풀리지 않게)
 
+#define SAFETYMGR_BUTTON_HOLD_MS (2000u)
+#define SAFETYMGR_BUTTON_DEBOUNCE_MS (30u)
+
 #endif /* SAFETYMGR_CFG_H */

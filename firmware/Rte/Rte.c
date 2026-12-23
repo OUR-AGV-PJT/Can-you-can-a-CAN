@@ -267,3 +267,8 @@ uint32 Rte_Call_GetTimeMs(void)
 {
 	return Os_GetTimeMs();
 }
+
+boolean Rte_Read_RecoveryPressed(void)
+{
+	return IoHwAb_RecoveryPressed();
+}
