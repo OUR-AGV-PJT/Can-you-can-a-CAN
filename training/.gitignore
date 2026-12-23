@@ -1,0 +1,7 @@
+# 사진, 마스크, 학습 결과는 올리지 않음
+data/
+*.pt
+*.onnx
+*.txt
+*.log
+*_test.jpg

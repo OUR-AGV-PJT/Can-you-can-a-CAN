@@ -13,6 +13,7 @@
 | `drive_log.py` | STM32·Jetson 주행 기록을 Pi 5로 전송 |
 | `live_view.py` | 주행 화면용 영상·상태 저장 |
 | `agv_check.py`, `stlink_min.py` | STM32 고장 기록 확인, ST-Link로 재시작 |
+| `flash_f103.py` | Jetson에 꽂은 ST-Link로 STM32에 펌웨어 굽기 |
 | `photo_go.py`, `photo_stops.py`, `photo_geo.py` | 학습용 칸 사진 촬영 |
 
 ## 실행
@@ -29,4 +30,14 @@ QUIT.set()                                                              # 끝내
 
 - 시험: `python -m pytest jetson/vehicle/tests` (차 없이 잠금 풀기 조건만 확인)
 - 차에 설치된 파일과 다른 점은 Pi 5 주소를 환경 변수로 바꾼 것뿐입니다. 바꾼 뒤에는 차에서 실행해 보지 않았습니다.
-- `pjt13_can.py`, `agv_check.py`, `stlink_min.py`는 차에서 읽어 둔 내용을 옮긴 것입니다. 차의 파일과 체크섬은 아직 비교하지 못했습니다.
+- 2026-12-23에 차의 파일과 하나씩 비교해 위의 주소 외에는 같은 것을 확인했습니다.
+
+## STM32에 굽기
+
+차를 세우고 주행 프로그램을 끈 상태에서 실행합니다. 굽고 나면 코어가 멈춰 있어 리셋이 필요합니다.
+
+```python
+import flash_f103, stlink_min, agv_check as AC
+log = []; print(flash_f103.flash(open('agv_ecu.bin', 'rb').read(), log), log[-1])   # True면 128KB 전체 확인 통과
+AC.fix_stlink(); L = stlink_min.STLink(); L.connect(); AC.reset(L); L.close()
+```
