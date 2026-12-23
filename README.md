@@ -85,23 +85,27 @@
 
 ## 6. 아키텍처
 
-두 그림 모두 초록 실선은 동작을 확인한 부분, 주황 점선은 진행 중이거나 연결·확인하기 전인 부분입니다.
-
 ### 6.1 시스템 아키텍처
 
-![시스템 아키텍처](docs/architecture/agv_architecture.png)
+![시스템 아키텍처](docs/architecture/system_architecture.png)
+
+화살표 옆 글자는 주고받는 데이터, 파란 표시는 통신 방식입니다.
 
 - **웹**: 명령 입력과 상태 표시. Firestore를 거쳐 Pi 5와 주고받음
 - **Raspberry Pi 5**: 명령 해석, 후방 카메라로 칸 인식
 - **Jetson Nano**: 앞 카메라로 길 따라 주행, 주차 순서 관리
 - **STM32**: 모터 구동. 장애물이나 통신 끊김이 있으면 스스로 정지
 - **통신**: Pi 5 ↔ Jetson은 Wi-Fi(MQTT), Jetson ↔ STM32는 CAN 500kbit/s
-- 그림은 12-23 기준입니다. Qt 리모컨 명령만 차와 연결되지 않았습니다.
-- 확대용: [SVG](docs/architecture/agv_architecture.svg)
+- MQTT 브로커는 Pi 5에 있고, Pi 5와 Jetson의 프로그램이 각각 클라이언트로 접속합니다.
+- 그림은 12-23 기준입니다. 차와 연결되지 않은 Qt 리모컨은 넣지 않았습니다.
+- 확대용: [SVG](docs/architecture/system_architecture.svg)
+- AI 학습 과정, Qt 리모컨, 주차 명령 처리 순서까지 담은 그림: [상세 구성](docs/architecture/agv_architecture.png)
 
 ### 6.2 애플리케이션 아키텍처
 
 ![애플리케이션 아키텍처](docs/architecture/app_architecture.png)
+
+초록 실선은 동작을 확인한 부분, 주황 점선은 진행 중이거나 연결·확인하기 전인 부분입니다.
 
 - **STM32**: AUTOSAR Classic을 참고해 App / RTE / BSW / MCAL로 나눈 구조입니다. 인증받은 AUTOSAR 스택은 아닙니다.
   - App: `Monitor`, `SafetyMgr`, `DriveCtrl`
