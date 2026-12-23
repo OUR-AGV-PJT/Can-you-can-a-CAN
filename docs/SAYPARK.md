@@ -9,7 +9,7 @@
 | 기반 | AGV Boost (Jetson 판단 + STM32 구동 제어 + CAN) |
 | 추가 노드 | Raspberry Pi 5 (음성·비전 온디바이스 AI), Jetson과 **Wi-Fi**로 연결 |
 | AI 기능 | STT → LLM 명령 해석(agv-qwen3) → 색 칸 인식(차량 뒤 카메라, 6색) → TTS |
-| WBS | W4 (#91 ~ #95), 일정·담당 미정 |
+| WBS | W4 (#91 ~ #95), 담당 moonsyu, 구현 2026-12-21 ~ 12-23 |
 
 ## 목차
 
