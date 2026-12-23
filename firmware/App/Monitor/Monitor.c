@@ -4,6 +4,7 @@
 
 static boolean monitor_tilt;				// 기울어짐 확정
 static uint32 monitor_tiltCandidateMs;		// 확정·해소 후보가 이어진 시간
+static uint8 monitor_shockCount;			// 충격 기준을 연속으로 넘은 횟수
 static uint32 monitor_collisionHoldMs;		// 충돌 상태 남은 유지 시간
 static Rte_AttitudeType monitor_attitude;	// 최근 롤·피치 (SENSOR_STATUS용)
 
@@ -45,12 +46,21 @@ static void monitor_update_tilt(const Rte_AttitudeType *att)
 }
 
 
-/* 충격: 가속도 크기가 1g에서 1.5g 넘게 벗어나면 1초 동안 충돌 상태 */
+/* 충격: 가속도 크기가 1g에서 1.5g 넘게 벗어난 값이 2회(20ms) 이어지면 충돌, 이후 1초 동안 유지 */
 static void monitor_update_collision(uint16 accelMilliG)
 {
 	sint32 diff = (sint32)accelMilliG - MONITOR_ONE_G_MILLI;
 
 	if ((diff > MONITOR_SHOCK_MILLI_G) || (diff < -MONITOR_SHOCK_MILLI_G)) {
+		if (monitor_shockCount < MONITOR_SHOCK_CONFIRM_COUNT) {
+			monitor_shockCount++;
+		}
+	}
+	else {
+		monitor_shockCount = 0u;
+	}
+
+	if (monitor_shockCount >= MONITOR_SHOCK_CONFIRM_COUNT) {
 		monitor_collisionHoldMs = MONITOR_COLLISION_HOLD_MS;
 	}
 	else if (monitor_collisionHoldMs >= MONITOR_PERIOD_MS) {
@@ -67,6 +77,7 @@ void Monitor_Init(void)
 {
 	monitor_tilt = FALSE;
 	monitor_tiltCandidateMs = 0u;
+	monitor_shockCount = 0u;
 	monitor_collisionHoldMs = 0u;
 	monitor_attitude.rollDeci = 0;
 	monitor_attitude.pitchDeci = 0;
@@ -91,6 +102,7 @@ void Monitor_Run10ms(void)
 	else {
 		monitor_tilt = FALSE;
 		monitor_tiltCandidateMs = 0u;
+		monitor_shockCount = 0u;
 		monitor_collisionHoldMs = 0u;
 	}
 	status.tilt = monitor_tilt;

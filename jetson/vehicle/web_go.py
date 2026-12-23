@@ -275,7 +275,7 @@ def make_unlock(AC, stlink_min):
         L = stlink_min.STLink()
         try:
             L.connect()
-            r = L.read(0x20000418, 56)
+            r = L.read(AC.DEM_RECORDS, 56)
             bad = [AC.NAMES[i] for i in range(2, 7) if r[i * 8 + 4] & 9]
             if bad:
                 return '차량 고장(%s)으로 잠겨 있습니다. 차량을 확인해 주세요.' % ', '.join(bad)

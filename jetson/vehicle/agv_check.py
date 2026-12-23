@@ -5,6 +5,9 @@ import stlink_min
 
 NAMES = ['하트비트 끊김', '초음파', 'IMU', '모터 드라이버', '기울어짐', '충돌', 'CAN 버스오프']
 
+# STM32 변수 주소. 펌웨어를 새로 빌드하면 바뀔 수 있어 agv_ecu.elf에서 다시 확인할 것 (지금 값: agv_ecu_1223a.bin)
+DEM_RECORDS, SAFETY_STATE, MOTOR_VALID, IMU_READY, IMU = 0x2000041c, 0x200001f4, 0x2000059a, 0x200005a2, 0x200005a4
+
 
 def rd(bus, addr, reg):
     try:
@@ -51,9 +54,9 @@ def smp(L, n):
 
 def faults(L, tag):
     u8 = lambda a: L.read(a & ~3, 4)[a & 3]
-    r = L.read(0x20000418, 56)
+    r = L.read(DEM_RECORDS, 56)
     print(tag, [(NAMES[i], '고장' if r[i * 8 + 4] & 1 else '정상', r[i * 8 + 5]) for i in range(7)],
-          'state', u8(0x200001f0), 'motorValid', u8(0x20000596), 'imuReady', u8(0x2000059e))
+          'state', u8(SAFETY_STATE), 'motorValid', u8(MOTOR_VALID), 'imuReady', u8(IMU_READY))
 
 
 def reset(L):

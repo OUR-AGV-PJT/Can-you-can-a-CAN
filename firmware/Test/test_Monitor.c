@@ -83,10 +83,12 @@ static void test_tilt_release(void)
 }
 
 
-/* 3g 충격이면 충돌, 1초 유지 뒤 해소 */
+/* 3g 충격이 2회 이어지면 충돌, 1초 유지 뒤 해소 */
 static void test_collision_hold(void)
 {
 	fake_rte.imu.accelMilliG = 3000u;
+	run(MONITOR_SHOCK_CONFIRM_COUNT - 1u);
+	TEST_ASSERT_FALSE(fake_rte.outMonitor.collision);
 	run(1u);
 	TEST_ASSERT_TRUE(fake_rte.outMonitor.collision);
 	TEST_ASSERT_EQUAL_INT8(1, fake_rte.reported[RTE_FAULT_COLLISION]);
@@ -99,11 +101,43 @@ static void test_collision_hold(void)
 }
 
 
-/* 2.4g(차이 1.4g)는 충격 아님 */
+/* 값 하나만 튀면 여러 번 나와도 충돌 아님 (실차에서 멈춘 차가 충돌로 잠긴 문제) */
+static void test_single_spike_ignored(void)
+{
+	uint32 i;
+
+	for (i = 0u; i < 20u; i++) {
+		fake_rte.imu.accelMilliG = 8000u;
+		run(1u);
+		TEST_ASSERT_FALSE(fake_rte.outMonitor.collision);
+		TEST_ASSERT_EQUAL_INT8(0, fake_rte.reported[RTE_FAULT_COLLISION]);
+		fake_rte.imu.accelMilliG = 1000u;
+		run(1u);
+		TEST_ASSERT_FALSE(fake_rte.outMonitor.collision);
+	}
+}
+
+
+/* 튄 값 사이에 IMU 읽기 실패가 끼면 횟수를 처음부터 셈 */
+static void test_shock_count_reset_on_imu_fault(void)
+{
+	fake_rte.imu.accelMilliG = 3000u;
+	run(1u);
+	fake_rte.hasImu = FALSE;
+	run(1u);
+	fake_rte.hasImu = TRUE;
+	run(1u);
+	TEST_ASSERT_FALSE(fake_rte.outMonitor.collision);
+	run(1u);
+	TEST_ASSERT_TRUE(fake_rte.outMonitor.collision);
+}
+
+
+/* 2.4g(차이 1.4g)는 이어져도 충격 아님 */
 static void test_below_shock_threshold(void)
 {
 	fake_rte.imu.accelMilliG = 2400u;
-	run(1u);
+	run(MONITOR_SHOCK_CONFIRM_COUNT * 5u);
 	TEST_ASSERT_FALSE(fake_rte.outMonitor.collision);
 }
 
@@ -135,6 +169,8 @@ int main(void)
 	RUN_TEST(test_short_tilt_ignored);
 	RUN_TEST(test_tilt_release);
 	RUN_TEST(test_collision_hold);
+	RUN_TEST(test_single_spike_ignored);
+	RUN_TEST(test_shock_count_reset_on_imu_fault);
 	RUN_TEST(test_below_shock_threshold);
 	RUN_TEST(test_imu_fault);
 	RUN_TEST(test_distance_fault_reports_zero);
